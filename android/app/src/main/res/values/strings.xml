@@ -2,4 +2,57 @@
     <string name="app_name">PocketLife</string>
     <string name="home_title">PocketLife</string>
     <string name="home_subtitle">Para você, uma caminhada. Para ele, uma aventura.</string>
+    <string name="loading_pet">Preparando seu ovo…</string>
+    <string name="egg_description">Um ovo misterioso espera por um nome.</string>
+    <string name="egg_sprite_description">Ovo rosado em sequência de eclosão</string>
+    <string name="pet_sprite_description">Seu bichinho virtual em animação ociosa</string>
+    <string name="pet_name_label">Nome da criatura</string>
+    <string name="hatch_button">Dar boas-vindas</string>
+    <string name="regenerate_name_button">Sortear outro nome</string>
+    <string name="rename_button">Salvar nome</string>
+    <string name="pet_description">Sua pequena aventura começa aqui.</string>
+    <string name="need_satiety">Saciedade</string>
+    <string name="need_energy">Energia</string>
+    <string name="need_happiness">Felicidade</string>
+    <string name="need_hygiene">Higiene</string>
+    <string name="need_health">Saúde</string>
+    <string name="feed_button">Alimentar</string>
+    <string name="play_button">Brincar</string>
+    <string name="error_still_egg">O ovo ainda não nasceu.</string>
+    <string name="error_already_named">A criatura já nasceu.</string>
+    <string name="error_name_required">Escolha um nome para continuar.</string>
+    <string name="error_no_food">Não há alimento disponível agora.</string>
+    <string name="error_too_tired">Ela precisa descansar antes de brincar.</string>
+    <string name="overlay_start">Mostrar pet sobre outros apps (opcional)</string>
+    <string name="overlay_stop">Parar pet flutuante</string>
+    <string name="overlay_permission_title">Ativar pet flutuante?</string>
+    <string name="overlay_permission_body">Para mostrar o pet sobre outros apps, o Android pedirá autorização nas configurações. Se preferir, continue cuidando dele nesta tela.</string>
+    <string name="overlay_permission_open_settings">Abrir configurações</string>
+    <string name="overlay_permission_later">Agora não</string>
+    <string name="overlay_pet_description">Companheiro virtual flutuante. Arraste para mover; toque para abrir PocketLife.</string>
+    <string name="overlay_notification_title">Pet flutuante ativo</string>
+    <string name="overlay_notification_text">Toque para abrir o jogo ou pare o pet por aqui.</string>
+    <string name="overlay_channel">Pet flutuante</string>
+    <string name="exploration_title">Exploração</string>
+    <string name="exploration_permission_explanation">Você pode liberar o contador de passos para encontrar pistas. Sem essa permissão, o cuidado do pet continua funcionando.</string>
+    <string name="exploration_enable_steps">Ativar contador de passos</string>
+    <string name="exploration_steps_enabled">O contador de passos está ativo enquanto o jogo está aberto.</string>
+    <string name="exploration_progress">Passos explorados: %1$d</string>
+    <string name="exploration_clue">Uma pista apareceu! A investigação pode ser concluída dentro do jogo.</string>
+    <string name="exploration_ready">Sua criatura encontrou sinais de uma descoberta.</string>
+    <string name="exploration_claim">Investigar e resgatar</string>
+    <string name="investigation_description">A descoberta está escondida em um lugar do cenário. Escolha onde procurar e siga as pistas de quente e frio.</string>
+    <string name="investigation_start">Começar busca</string>
+    <string name="investigation_cold">Está frio por aqui. Tente outro lugar.</string>
+    <string name="investigation_warm">Você está chegando mais perto.</string>
+    <string name="investigation_hot">Está bem quente! A descoberta está próxima.</string>
+    <string name="investigation_found">Encontrou! A descoberta está pronta para coleta.</string>
+    <string name="inventory_title">Inventário</string>
+    <string-array name="investigation_locations">
+        <item>Moita rosada</item>
+        <item>Cogumelo curioso</item>
+        <item>Pedra cantante</item>
+        <item>Raiz antiga</item>
+        <item>Clareira brilhante</item>
+    </string-array>
 </resources>

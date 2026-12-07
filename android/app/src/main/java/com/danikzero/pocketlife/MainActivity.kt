@@ -1,34 +1,528 @@
 package com.danikzero.pocketlife
 
 import android.os.Bundle
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.room.Room
+import com.danikzero.pocketlife.data.PetRepository
+import com.danikzero.pocketlife.data.ExplorationRepository
+import com.danikzero.pocketlife.data.PocketLifeDatabase
+import com.danikzero.pocketlife.engine.Pet
+import com.danikzero.pocketlife.engine.PetActionResult
+import com.danikzero.pocketlife.engine.LifeStage
+import com.danikzero.pocketlife.engine.InvestigationProgress
+import com.danikzero.pocketlife.engine.InvestigationStatus
+import com.danikzero.pocketlife.engine.SearchFeedback
+import com.danikzero.pocketlife.engine.PetStore
+import com.danikzero.pocketlife.engine.PetNameGenerator
+import com.danikzero.pocketlife.engine.SystemGameClock
+import com.danikzero.pocketlife.overlay.PetOverlayService
+import com.danikzero.pocketlife.sprites.SpriteLoader
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val database by lazy {
+        Room.databaseBuilder(applicationContext, PocketLifeDatabase::class.java, "pocketlife.db")
+            .addMigrations(PocketLifeDatabase.MIGRATION_1_2, PocketLifeDatabase.MIGRATION_2_3, PocketLifeDatabase.MIGRATION_3_4)
+            .build()
+    }
+    private val repository by lazy { PetRepository(database, SystemGameClock) }
+    private val explorationRepository by lazy { ExplorationRepository(database, SystemGameClock) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(text = stringResource(R.string.home_title), style = MaterialTheme.typography.headlineMedium)
-                        Text(text = stringResource(R.string.home_subtitle), style = MaterialTheme.typography.bodyLarge)
+        setContent { PocketLifeScreen(repository, explorationRepository) }
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun PocketLifeScreen(repository: PetStore, explorationRepository: ExplorationRepository) {
+    val scope = rememberCoroutineScope()
+    var pet by remember { mutableStateOf<Pet?>(null) }
+    var name by remember { mutableStateOf(PetNameGenerator.generate()) }
+    var nameEdited by remember { mutableStateOf(false) }
+    var hatching by remember { mutableStateOf(false) }
+    var eggFrame by remember { mutableStateOf(0) }
+    var isWalking by remember { mutableStateOf(false) }
+    var petEmotion by remember { mutableStateOf<String?>(null) }
+    var messageId by remember { mutableStateOf<Int?>(null) }
+    var overlayHelp by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val overlayPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (Settings.canDrawOverlays(context)) {
+            PetOverlayService.start(
+                context,
+                pet?.stage == LifeStage.BABY,
+                pet?.takeIf { it.stage == LifeStage.BABY }?.let(::petMoodEmotion),
+                isWalking,
+            )
+        }
+    }
+
+    LaunchedEffect(petEmotion) {
+        if (petEmotion != null) {
+            delay(1_700)
+            petEmotion = null
+        }
+    }
+
+    LaunchedEffect(pet?.id, pet?.name, pet?.stage) {
+        val current = pet
+        if (current?.stage == LifeStage.BABY && !nameEdited) name = current.name
+    }
+    var lastOverlayMood by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pet?.id, pet?.needs) {
+        val mood = pet?.takeIf { it.stage == LifeStage.BABY }?.let(::petMoodEmotion)
+        if (mood != null && mood != lastOverlayMood) PetOverlayService.showEmotion(context, mood)
+        lastOverlayMood = mood
+    }
+    LaunchedEffect(pet?.id, pet?.stage, isWalking) {
+        if (pet?.stage == LifeStage.BABY) PetOverlayService.setWalking(context, isWalking)
+    }
+
+    LaunchedEffect(repository) {
+        pet = repository.loadOrCreate()
+        repository.observePet().collect { pet = it }
+    }
+    LaunchedEffect(hatching) {
+        if (hatching) {
+            petEmotion = "05_surprise"
+            PetOverlayService.playHatching(context)
+            for (frame in 1..9) {
+                eggFrame = frame
+                delay(180)
+            }
+            val result = repository.hatch(name)
+            messageId = resultMessage(result)
+            if (result is PetActionResult.Success) {
+                name = result.pet.name
+                nameEdited = true
+                petEmotion = "19_sparkles"
+            }
+            hatching = false
+            eggFrame = 0
+        }
+    }
+    LaunchedEffect(repository) {
+        while (true) {
+            delay(60_000)
+            pet = repository.refresh()
+        }
+    }
+
+    MaterialTheme {
+        Surface(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineMedium)
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.home_subtitle), style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(24.dp))
+
+                Button(onClick = {
+                    if (Settings.canDrawOverlays(context)) {
+                        PetOverlayService.start(
+                            context,
+                            pet?.stage == LifeStage.BABY,
+                            pet?.takeIf { it.stage == LifeStage.BABY }?.let(::petMoodEmotion),
+                            isWalking,
+                        )
+                    }
+                    else overlayHelp = true
+                }) { Text(stringResource(R.string.overlay_start)) }
+                TextButton(onClick = { PetOverlayService.stop(context) }) {
+                    Text(stringResource(R.string.overlay_stop))
+                }
+
+                val currentPet = pet
+                if (currentPet == null) {
+                    Text(stringResource(R.string.loading_pet))
+                } else if (currentPet.stage == LifeStage.EGG) {
+                    Text(stringResource(R.string.egg_description), style = MaterialTheme.typography.titleMedium)
+                    PetSprite(isEgg = true, birthFrame = eggFrame, emotionName = petEmotion)
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it.take(24); nameEdited = true },
+                        label = { Text(stringResource(R.string.pet_name_label)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    TextButton(onClick = { name = PetNameGenerator.generate(); nameEdited = true }) {
+                        Text(stringResource(R.string.regenerate_name_button))
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = { hatching = true }, enabled = name.isNotBlank() && !hatching) {
+                        Text(stringResource(R.string.hatch_button))
+                    }
+                } else {
+                    PetSprite(
+                        isEgg = false,
+                        birthFrame = 0,
+                        emotionName = petEmotion ?: petMoodEmotion(currentPet),
+                        walking = isWalking,
+                    )
+                    Text(currentPet.name, style = MaterialTheme.typography.headlineSmall)
+                    Text(stringResource(R.string.pet_description), style = MaterialTheme.typography.bodyMedium)
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it.take(24); nameEdited = true },
+                        label = { Text(stringResource(R.string.pet_name_label)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val result = repository.rename(name)
+                                messageId = resultMessage(result)
+                                if (result is PetActionResult.Success) name = result.pet.name
+                            }
+                        },
+                        enabled = name.isNotBlank() && name.trim() != currentPet.name,
+                    ) { Text(stringResource(R.string.rename_button)) }
+                    Spacer(Modifier.height(16.dp))
+                    NeedRow(stringResource(R.string.need_satiety), currentPet.needs.satiety)
+                    NeedRow(stringResource(R.string.need_energy), currentPet.needs.energy)
+                    NeedRow(stringResource(R.string.need_happiness), currentPet.needs.happiness)
+                    NeedRow(stringResource(R.string.need_hygiene), currentPet.needs.hygiene)
+                    NeedRow(stringResource(R.string.need_health), currentPet.needs.health)
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(onClick = {
+                            scope.launch {
+                                val result = repository.feed()
+                                messageId = resultMessage(result)
+                                if (result is PetActionResult.Success) {
+                                    petEmotion = "20_hearts"
+                                    PetOverlayService.showEmotion(context, "20_hearts")
+                                }
+                            }
+                        }) {
+                            Text(stringResource(R.string.feed_button))
+                        }
+                        Button(onClick = {
+                            scope.launch {
+                                val result = repository.play()
+                                messageId = resultMessage(result)
+                                if (result is PetActionResult.Success) {
+                                    petEmotion = "21_motion"
+                                    PetOverlayService.showEmotion(context, "21_motion")
+                                }
+                            }
+                        }) {
+                            Text(stringResource(R.string.play_button))
+                        }
+                    }
+                }
+                currentPetOrNull(pet)?.let {
+                    ExplorationPanel(it, explorationRepository) { isWalking = it }
+                }
+                Spacer(Modifier.height(12.dp))
+                messageId?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+        if (overlayHelp) {
+            AlertDialog(
+                onDismissRequest = { overlayHelp = false },
+                title = { Text(stringResource(R.string.overlay_permission_title)) },
+                text = { Text(stringResource(R.string.overlay_permission_body)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        overlayHelp = false
+                        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                        overlayPermissionLauncher.launch(intent)
+                    }) { Text(stringResource(R.string.overlay_permission_open_settings)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { overlayHelp = false }) { Text(stringResource(R.string.overlay_permission_later)) }
+                },
+            )
+        }
+    }
+}
+
+private fun currentPetOrNull(pet: Pet?): Pet? = pet
+
+private fun petMoodEmotion(pet: Pet): String? = when {
+    pet.needs.health <= 25 -> "17_nausea"
+    pet.needs.happiness <= 25 -> "15_gloom"
+    pet.needs.satiety <= 25 -> "03_exclamation"
+    pet.needs.energy <= 25 -> "01_sleep"
+    else -> null
+}
+
+@androidx.compose.runtime.Composable
+private fun ExplorationPanel(
+    pet: Pet,
+    repository: ExplorationRepository,
+    onWalkingChanged: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exploration by remember(pet.id) { mutableStateOf<com.danikzero.pocketlife.engine.ExplorationState?>(null) }
+    var investigation by remember(pet.id) { mutableStateOf<InvestigationProgress?>(null) }
+    var inventory by remember(pet.id) { mutableStateOf(emptyList<com.danikzero.pocketlife.data.InventoryEntity>()) }
+    var recognitionGranted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED)
+    }
+    var previousStepCount by remember(pet.id) { mutableStateOf<Long?>(null) }
+    var walkingEvent by remember(pet.id) { mutableStateOf(0) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        recognitionGranted = it
+    }
+
+    LaunchedEffect(pet.id) {
+        exploration = repository.loadOrCreate(pet.id)
+        investigation = repository.investigation(pet.id)
+        inventory = repository.inventory(pet.id)
+    }
+    DisposableEffect(pet.id, recognitionGranted) {
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val stepSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val steps = event.values.firstOrNull()?.toLong() ?: return
+                val previousSteps = previousStepCount
+                previousStepCount = steps
+                if (previousSteps != null && steps > previousSteps) {
+                    onWalkingChanged(true)
+                    val thisWalkingEvent = ++walkingEvent
+                    scope.launch {
+                        delay(WALKING_ANIMATION_HOLD_MS)
+                        if (walkingEvent == thisWalkingEvent) onWalkingChanged(false)
+                    }
+                }
+                val boot = android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0)
+                scope.launch {
+                    exploration = repository.recordSensorValue(pet.id, steps, boot).state
+                }
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        if (recognitionGranted && stepSensor != null) sensorManager.registerListener(listener, stepSensor, SensorManager.SENSOR_DELAY_NORMAL)
+        onDispose { sensorManager.unregisterListener(listener) }
+    }
+
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 20.dp)) {
+        Text(stringResource(R.string.exploration_title), style = MaterialTheme.typography.titleLarge)
+        if (!recognitionGranted) {
+            Text(stringResource(R.string.exploration_permission_explanation))
+            Button(onClick = { permissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION) }) {
+                Text(stringResource(R.string.exploration_enable_steps))
+            }
+        } else {
+            Text(stringResource(R.string.exploration_steps_enabled))
+        }
+        exploration?.let { state ->
+            LinearProgressIndicator(progress = { (state.progress.toFloat() / state.target).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+            Text(when (state.status) {
+                com.danikzero.pocketlife.engine.ExplorationStatus.WAITING -> stringResource(R.string.exploration_progress, state.progress)
+                com.danikzero.pocketlife.engine.ExplorationStatus.CLUE -> stringResource(R.string.exploration_clue)
+                com.danikzero.pocketlife.engine.ExplorationStatus.READY -> stringResource(R.string.exploration_ready)
+            })
+            if (state.status == com.danikzero.pocketlife.engine.ExplorationStatus.READY) {
+                investigation?.let { search ->
+                    when (search.status) {
+                        InvestigationStatus.READY -> {
+                            Text(stringResource(R.string.investigation_description))
+                            Button(onClick = {
+                                scope.launch { investigation = repository.startInvestigation(pet.id) }
+                            }) { Text(stringResource(R.string.investigation_start)) }
+                        }
+                        InvestigationStatus.SEARCHING -> {
+                            search.feedback?.let { feedback ->
+                                Text(stringResource(when (feedback) {
+                                    SearchFeedback.COLD -> R.string.investigation_cold
+                                    SearchFeedback.WARM -> R.string.investigation_warm
+                                    SearchFeedback.HOT -> R.string.investigation_hot
+                                    SearchFeedback.FOUND -> R.string.investigation_found
+                                }))
+                            }
+                            val locations = androidx.compose.ui.res.stringArrayResource(R.array.investigation_locations)
+                            locations.forEachIndexed { index, location ->
+                                OutlinedButton(
+                                    onClick = { scope.launch { investigation = repository.guessInvestigation(pet.id, index) } },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text(location) }
+                            }
+                        }
+                        InvestigationStatus.SOLVED -> {
+                            Text(stringResource(R.string.investigation_found))
+                            Button(onClick = {
+                                scope.launch {
+                                    if (repository.claimReady(pet.id)) {
+                                        exploration = repository.loadOrCreate(pet.id)
+                                        investigation = repository.investigation(pet.id)
+                                        inventory = repository.inventory(pet.id)
+                                    }
+                                }
+                            }) { Text(stringResource(R.string.exploration_claim)) }
+                        }
+                        InvestigationStatus.CLAIMED -> Text(stringResource(R.string.investigation_found))
                     }
                 }
             }
         }
+        if (inventory.isNotEmpty()) {
+            Text(stringResource(R.string.inventory_title), style = MaterialTheme.typography.titleMedium)
+            inventory.forEach { item -> Text("${item.itemId}: ${item.quantity}") }
+        }
     }
 }
+
+@androidx.compose.runtime.Composable
+private fun PetSprite(isEgg: Boolean, birthFrame: Int, emotionName: String?, walking: Boolean = false) {
+    val context = LocalContext.current
+    val frames = remember(context, isEgg) {
+        if (isEgg) SpriteLoader.loadImageFrames(context, "nascimento", "birth")
+        else SpriteLoader.loadImageFrames(context, "ocioso", "pet")
+    }
+    val walkingFrames = remember(context, isEgg) {
+        if (isEgg) emptyList()
+        else SpriteLoader.loadImageFrames(context, "caminhando", "walk", SpriteLoader.WALK_FRAME_COUNT)
+    }
+    val blinkFrames = remember(context, isEgg) {
+        if (isEgg) emptyList()
+        else SpriteLoader.loadImageFrames(context, "piscando", "blink", SpriteLoader.BLINK_FRAME_COUNT)
+    }
+    var idleFrame by remember(isEgg) { mutableStateOf(0) }
+    var walkingFrame by remember(isEgg) { mutableStateOf(0) }
+    var blinkFrame by remember(isEgg) { mutableStateOf(0) }
+    var blinking by remember(isEgg) { mutableStateOf(false) }
+    LaunchedEffect(isEgg) {
+        if (!isEgg) {
+            while (true) {
+                delay(180)
+                idleFrame = (idleFrame + 1) % frames.size
+            }
+        }
+    }
+    LaunchedEffect(walking, isEgg) {
+        if (walking && !isEgg) {
+            while (true) {
+                delay(WALKING_FRAME_DELAY_MS)
+                walkingFrame = (walkingFrame + 1) % walkingFrames.size
+            }
+        } else {
+            walkingFrame = 0
+        }
+    }
+    LaunchedEffect(walking, isEgg) {
+        if (!isEgg && !walking) {
+            while (true) {
+                delay(BLINK_INTERVAL_MS)
+                blinking = true
+                for (frame in blinkFrames.indices) {
+                    blinkFrame = frame
+                    delay(BLINK_FRAME_DELAY_MS)
+                }
+                blinking = false
+                blinkFrame = 0
+            }
+        } else {
+            blinking = false
+            blinkFrame = 0
+        }
+    }
+    val sprite = when {
+        isEgg -> frames[birthFrame.coerceIn(frames.indices)]
+        walking -> walkingFrames[walkingFrame]
+        blinking -> blinkFrames[blinkFrame]
+        else -> frames[idleFrame]
+    }
+    val emotion = remember(context, emotionName) {
+        emotionName?.let { SpriteLoader.loadImageBitmap(context, "onomatopeias/$it.png") }
+    }
+    Box(modifier = Modifier.size(220.dp), contentAlignment = Alignment.Center) {
+        Image(
+            bitmap = sprite,
+            contentDescription = stringResource(if (isEgg) R.string.egg_sprite_description else R.string.pet_sprite_description),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (emotion != null) {
+            Image(
+                bitmap = emotion,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.align(Alignment.TopEnd).size(64.dp).offset(x = (-2).dp, y = 4.dp),
+            )
+        }
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun NeedRow(label: String, value: Int) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text("$label: $value/100")
+        LinearProgressIndicator(progress = { value / 100f }, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+private fun resultMessage(result: PetActionResult): Int? = when (result) {
+    is PetActionResult.Success -> null
+    is PetActionResult.Rejected -> when (result.reason) {
+        com.danikzero.pocketlife.engine.Rejection.STILL_EGG -> R.string.error_still_egg
+        com.danikzero.pocketlife.engine.Rejection.ALREADY_NAMED -> R.string.error_already_named
+        com.danikzero.pocketlife.engine.Rejection.NAME_REQUIRED -> R.string.error_name_required
+        com.danikzero.pocketlife.engine.Rejection.NO_FOOD -> R.string.error_no_food
+        com.danikzero.pocketlife.engine.Rejection.TOO_TIRED -> R.string.error_too_tired
+    }
+}
+
+private const val WALKING_ANIMATION_HOLD_MS = 2_500L
+private const val WALKING_FRAME_DELAY_MS = 140L
+private const val BLINK_INTERVAL_MS = 5_500L
+private const val BLINK_FRAME_DELAY_MS = 100L

@@ -1,8 +1,17 @@
+import org.gradle.api.tasks.Copy
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+}
+
+val generatedPetResources = layout.buildDirectory.dir("generated/pet-resources")
+val syncPetAppIcon = tasks.register<Copy>("syncPetAppIcon") {
+    from(layout.projectDirectory.file("../../sprites/nascimento/birth_00.png"))
+    into(generatedPetResources.map { it.dir("drawable-nodpi") })
+    rename { "app_icon.png" }
 }
 
 android {
@@ -19,12 +28,18 @@ android {
     }
 
     buildFeatures { compose = true }
+    sourceSets.getByName("main") {
+        assets.srcDir(layout.projectDirectory.dir("../../sprites"))
+        res.srcDir(generatedPetResources)
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
     kotlin { jvmToolchain(21) }
 }
+
+tasks.named("preBuild").configure { dependsOn(syncPetAppIcon) }
 
 dependencies {
     implementation(project(":engine"))
