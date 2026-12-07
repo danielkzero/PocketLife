@@ -41,6 +41,16 @@ class PetRulesTest {
         assertEquals(PetActionResult.Rejected(Rejection.TOO_TIRED), PetRules.play(played))
     }
 
+    @Test fun sleepingBlocksCareUntilEnergyRecovers() {
+        val asleep = egg.copy(stage = LifeStage.BABY, needs = Needs(energy = 0), hasFood = true)
+        assertEquals(PetActionResult.Rejected(Rejection.SLEEPING), PetRules.feed(asleep))
+        assertEquals(PetActionResult.Rejected(Rejection.SLEEPING), PetRules.play(asleep))
+        val awake = PetRules.advance(asleep, 60 * 60 * 1000L)
+        assertEquals(10, awake.needs.energy)
+        assertTrue(PetRules.feed(awake) is PetActionResult.Success)
+        assertTrue(PetRules.play(awake) is PetActionResult.Success)
+    }
+
     @Test fun timeAdvancesNeedsByAwakeHoursAndClampsAfterLongAbsence() {
         val baby = egg.copy(stage = LifeStage.BABY, needs = Needs(80, 80, 70, 80, 100))
         val afterTwoHours = PetRules.advance(baby, 2 * 60 * 60 * 1000L)

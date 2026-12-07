@@ -80,7 +80,8 @@ object ExplorationRules {
 
 object LootTable {
     private val entries = listOf(
-        550 to "wood", 250 to "seed", 140 to "ore", 50 to "crystal", 9 to "relic", 1 to "mythic_egg",
+        350 to "wood", 120 to "stone", 80 to "soil", 250 to "seed",
+        140 to "ore", 50 to "crystal", 9 to "relic", 1 to "mythic_egg",
     )
 
     fun roll(random: RandomSource): String {

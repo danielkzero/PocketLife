@@ -7,6 +7,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExplorationRulesTest {
+    @Test fun newHabitatMaterialsCanBeFoundWithoutChangingRareLootBoundary() {
+        fun lootAt(value: Int): String = LootTable.roll(object : RandomSource {
+            override fun nextInt(until: Int): Int {
+                assertEquals(1000, until)
+                return value
+            }
+        })
+        assertEquals("wood", lootAt(349))
+        assertEquals("stone", lootAt(350))
+        assertEquals("soil", lootAt(470))
+        assertEquals("seed", lootAt(550))
+        assertEquals("ore", lootAt(800))
+        assertEquals("mythic_egg", lootAt(999))
+    }
+
     @Test fun successfulTargetCreatesOneClueAtEightyPercentAndReadyAtTarget() {
         val start = ExplorationState(progress = 0, target = 1000, success = true)
         val clue = ExplorationRules.addSteps(start, 800, SequenceRandomSource())

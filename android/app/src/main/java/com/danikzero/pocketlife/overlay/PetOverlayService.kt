@@ -34,7 +34,7 @@ import kotlin.math.roundToInt
 
 class PetOverlayService : Service() {
     private enum class Interaction { NONE, PICKUP, DRAG, RELEASE }
-    private enum class Action { NONE, JUMP, LIE, SLEEP, WAKE, SIT }
+    private enum class Action { NONE, JUMP, WAKE, SIT }
 
     private lateinit var windowManager: WindowManager
     private var overlay: View? = null
@@ -44,7 +44,6 @@ class PetOverlayService : Service() {
     private var walkFrames: List<Bitmap> = emptyList()
     private var blinkFrames: List<Bitmap> = emptyList()
     private var jumpFrames: List<Bitmap> = emptyList()
-    private var lieFrames: List<Bitmap> = emptyList()
     private var sleepFrames: List<Bitmap> = emptyList()
     private var wakeFrames: List<Bitmap> = emptyList()
     private var sitFrames: List<Bitmap> = emptyList()
@@ -68,6 +67,7 @@ class PetOverlayService : Service() {
     private var actionFrame = 0
     private var idleTicks = 0
     private var walking = false
+    private var sleeping = false
     private var screenOn = true
     private var screenReceiverRegistered = false
     private var targetX = 0
@@ -126,6 +126,10 @@ class PetOverlayService : Service() {
                     hatchFrame++
                     animationHandler.postDelayed(this, HATCH_FRAME_DELAY_MS)
                 }
+            } else if (petIsBorn && sleeping) {
+                setPetFrame(sleepFrames[actionFrame % sleepFrames.size])
+                actionFrame = (actionFrame + 1) % sleepFrames.size
+                animationHandler.postDelayed(this, SLEEP_FRAME_DELAY_MS)
             } else if (petIsBorn && interaction != Interaction.NONE) {
                 when (interaction) {
                     Interaction.PICKUP -> {
@@ -157,26 +161,14 @@ class PetOverlayService : Service() {
                     Interaction.NONE -> Unit
                 }
             } else if (petIsBorn && action != Action.NONE) {
-                var actionFrames = actionFrames(action)
+                val actionFrames = actionFrames(action)
                 if (actionFrame >= actionFrames.size) {
-                    when (action) {
-                        Action.LIE -> {
-                            action = Action.SLEEP
-                            actionFrame = 0
-                            actionFrames = sleepFrames
-                        }
-                        Action.SLEEP -> {
-                            actionFrame = 0
-                        }
-                        else -> {
-                            action = Action.NONE
-                            actionFrame = 0
-                            idleFrame = 0
-                            setPetFrame(petFrames.first())
-                            animationHandler.postDelayed(this, IDLE_FRAME_DELAY_MS)
-                            return
-                        }
-                    }
+                    action = Action.NONE
+                    actionFrame = 0
+                    idleFrame = 0
+                    setPetFrame(petFrames.first())
+                    animationHandler.postDelayed(this, IDLE_FRAME_DELAY_MS)
+                    return
                 }
                 setPetFrame(actionFrames[actionFrame])
                 actionFrame++
@@ -286,7 +278,6 @@ class PetOverlayService : Service() {
         val initialSleeping = intent?.getBooleanExtra(EXTRA_SLEEPING, false) ?: false
         if (overlay == null) showOverlay(born, initialEmotion, initialWalking, initialSleeping)
         else {
-            if (initialEmotion != null) showEmotion(initialEmotion)
             if (born && !petIsBorn && !hatching) {
                 petIsBorn = true
                 walking = initialWalking
@@ -294,14 +285,15 @@ class PetOverlayService : Service() {
                 idleFrame = 0
                 walkFrame = 0
                 nextBlinkAt = SystemClock.uptimeMillis() + BLINK_INTERVAL_MS
-                setPetFrame(if (walking) walkFrames.first() else petFrames.first())
+                setPetFrame(if (walking && !initialSleeping) walkFrames.first() else petFrames.first())
                 startFrameLoop()
             } else if (born && petIsBorn && walking != initialWalking) {
                 setWalking(initialWalking)
             }
-            if (born && petIsBorn && initialSleeping != (action == Action.SLEEP || action == Action.LIE)) {
+            if (born && petIsBorn && initialSleeping != sleeping) {
                 setSleeping(initialSleeping)
             }
+            if (initialEmotion != null) showEmotion(initialEmotion)
         }
         return START_NOT_STICKY
     }
@@ -312,7 +304,6 @@ class PetOverlayService : Service() {
         walkFrames = SpriteLoader.loadFrames(this, "caminhando", "walk", SpriteLoader.WALK_FRAME_COUNT)
         blinkFrames = SpriteLoader.loadFrames(this, "piscando", "blink", SpriteLoader.BLINK_FRAME_COUNT)
         jumpFrames = SpriteLoader.loadFrames(this, "pulando", "jump", SpriteLoader.JUMP_FRAME_COUNT)
-        lieFrames = SpriteLoader.loadFrames(this, "deitando", "lie", SpriteLoader.LIE_FRAME_COUNT)
         sleepFrames = SpriteLoader.loadFrames(this, "deitando", "sleep", SpriteLoader.SLEEP_FRAME_COUNT)
         wakeFrames = SpriteLoader.loadFrames(this, "acordando", "wake", SpriteLoader.WAKE_FRAME_COUNT)
         sitFrames = SpriteLoader.loadFrames(this, "sentando", "sit", SpriteLoader.SIT_FRAME_COUNT)
@@ -320,13 +311,14 @@ class PetOverlayService : Service() {
         dragFrames = SpriteLoader.loadFrames(this, "arrastar", "drag", SpriteLoader.DRAG_FRAME_COUNT)
         releaseFrames = SpriteLoader.loadFrames(this, "arrastar", "release", SpriteLoader.RELEASE_FRAME_COUNT)
         petIsBorn = born
-        walking = born && initialWalking
-        action = if (born && initialSleeping) Action.SLEEP else Action.NONE
+        walking = born && initialWalking && !initialSleeping
+        sleeping = born && initialSleeping
+        action = Action.NONE
         blinking = false
         nextBlinkAt = SystemClock.uptimeMillis() + BLINK_INTERVAL_MS
         val initialFrame = when {
             !born -> birthFrames.first()
-            initialSleeping -> sleepFrames.first()
+            sleeping -> sleepFrames.first()
             walking -> walkFrames.first()
             else -> petFrames.first()
         }
@@ -444,7 +436,7 @@ class PetOverlayService : Service() {
     }
 
     private fun setWalking(isWalking: Boolean) {
-        if (!petIsBorn || hatching || walking == isWalking) return
+        if (!petIsBorn || hatching || sleeping || walking == isWalking) return
         walking = isWalking
         if (isWalking && action == Action.SIT) action = Action.NONE
         blinking = false
@@ -458,20 +450,23 @@ class PetOverlayService : Service() {
 
     private fun setSleeping(isSleeping: Boolean) {
         if (!petIsBorn || hatching) return
-        val nextAction = if (isSleeping) Action.LIE else Action.WAKE
-        if (isSleeping && (action == Action.SLEEP || action == Action.LIE)) return
-        if (!isSleeping && action != Action.SLEEP && action != Action.LIE) return
+        if (sleeping == isSleeping) return
+        sleeping = isSleeping
         walking = false
         interaction = Interaction.NONE
-        action = nextAction
+        petImage?.scaleX = 1f
+        if (isSleeping) {
+            animationHandler.removeCallbacks(hideEmotion)
+            hideEmotion.run()
+            setPetFrame(sleepFrames.first())
+        }
+        action = if (isSleeping) Action.NONE else Action.WAKE
         actionFrame = 0
         startFrameLoop()
     }
 
     private fun actionFrames(current: Action): List<Bitmap> = when (current) {
         Action.JUMP -> jumpFrames
-        Action.LIE -> lieFrames
-        Action.SLEEP -> sleepFrames
         Action.WAKE -> wakeFrames
         Action.SIT -> sitFrames
         Action.NONE -> petFrames
@@ -479,12 +474,11 @@ class PetOverlayService : Service() {
 
     private fun actionFrameDelay(): Long = when (action) {
         Action.SIT -> SIT_FRAME_DELAY_MS
-        Action.SLEEP -> SLEEP_FRAME_DELAY_MS
         else -> ACTION_FRAME_DELAY_MS
     }
 
     private fun beginPickup() {
-        if (!petIsBorn || hatching) return
+        if (!petIsBorn || hatching || sleeping) return
         interaction = Interaction.PICKUP
         interactionFrame = 0
         petImage?.scaleX = 1f
@@ -493,7 +487,7 @@ class PetOverlayService : Service() {
     }
 
     private fun beginDragging(directionX: Float) {
-        if (!petIsBorn || hatching) return
+        if (!petIsBorn || hatching || sleeping) return
         val wasDragging = interaction == Interaction.DRAG
         if (interaction != Interaction.DRAG) {
             interaction = Interaction.DRAG
@@ -504,7 +498,7 @@ class PetOverlayService : Service() {
     }
 
     private fun finishInteraction() {
-        if (!petIsBorn || hatching || interaction == Interaction.NONE) return
+        if (!petIsBorn || hatching || sleeping || interaction == Interaction.NONE) return
         interaction = Interaction.RELEASE
         interactionFrame = 0
         startFrameLoop()
@@ -537,7 +531,7 @@ class PetOverlayService : Service() {
     }
 
     private fun showEmotion(name: String) {
-        if (overlay == null || name !in EMOTION_SPRITES) return
+        if (overlay == null || sleeping || name !in EMOTION_SPRITES) return
         if (name == "21_motion" && petIsBorn) {
             action = Action.JUMP
             actionFrame = 0
@@ -602,14 +596,13 @@ class PetOverlayService : Service() {
         petFrames.forEach { if (!it.isRecycled) it.recycle() }
         walkFrames.forEach { if (!it.isRecycled) it.recycle() }
         blinkFrames.forEach { if (!it.isRecycled) it.recycle() }
-        (jumpFrames + lieFrames + sleepFrames + wakeFrames + sitFrames).forEach { if (!it.isRecycled) it.recycle() }
+        (jumpFrames + sleepFrames + wakeFrames + sitFrames).forEach { if (!it.isRecycled) it.recycle() }
         emotionBitmap?.let { if (!it.isRecycled) it.recycle() }
         birthFrames = emptyList()
         petFrames = emptyList()
         walkFrames = emptyList()
         blinkFrames = emptyList()
         jumpFrames = emptyList()
-        lieFrames = emptyList()
         sleepFrames = emptyList()
         wakeFrames = emptyList()
         sitFrames = emptyList()

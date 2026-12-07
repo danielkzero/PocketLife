@@ -32,6 +32,9 @@ android {
         assets.srcDir(layout.projectDirectory.dir("../../sprites"))
         res.srcDir(generatedPetResources)
     }
+    sourceSets.getByName("androidTest") {
+        assets.srcDir(layout.projectDirectory.dir("schemas"))
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
@@ -51,11 +54,13 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
+    implementation(libs.kotlinx.serialization.core)
     ksp(libs.androidx.room.compiler)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.room.testing)
 }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }

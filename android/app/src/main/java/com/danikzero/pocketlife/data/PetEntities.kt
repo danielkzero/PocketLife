@@ -104,6 +104,20 @@ data class ManualExpeditionEntity(
     val encounterId: String?,
 )
 
+@Entity(
+    tableName = "habitat_structures",
+    foreignKeys = [ForeignKey(entity = PetEntity::class, parentColumns = ["id"], childColumns = ["petId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["petId", "structureId"], unique = true)],
+)
+data class HabitatStructureEntity(
+    @PrimaryKey val id: String,
+    val petId: String,
+    val structureId: String,
+    val builtAt: Long,
+    val gridX: Int?,
+    val gridY: Int?,
+)
+
 data class PetWithNeeds(
     @Embedded val pet: PetEntity,
     @Relation(parentColumn = "id", entityColumn = "petId") val needs: NeedsEntity?,

@@ -37,7 +37,7 @@ sealed interface PetActionResult {
     data class Rejected(val reason: Rejection) : PetActionResult
 }
 
-enum class Rejection { STILL_EGG, ALREADY_NAMED, NAME_REQUIRED, NO_FOOD, TOO_TIRED }
+enum class Rejection { STILL_EGG, ALREADY_NAMED, NAME_REQUIRED, NO_FOOD, TOO_TIRED, SLEEPING }
 
 object PetRules {
     private const val MAX_OFFLINE_MILLIS = 24L * 60L * 60L * 1000L
@@ -74,6 +74,7 @@ object PetRules {
 
     fun feed(pet: Pet): PetActionResult {
         if (pet.stage != LifeStage.BABY) return PetActionResult.Rejected(Rejection.STILL_EGG)
+        if (pet.needs.energy == 0) return PetActionResult.Rejected(Rejection.SLEEPING)
         if (!pet.hasFood) return PetActionResult.Rejected(Rejection.NO_FOOD)
         return PetActionResult.Success(pet.copy(
             needs = pet.needs.copy(satiety = (pet.needs.satiety + 25).coerceAtMost(100)).clamped(),
@@ -90,6 +91,7 @@ object PetRules {
 
     fun play(pet: Pet): PetActionResult {
         if (pet.stage != LifeStage.BABY) return PetActionResult.Rejected(Rejection.STILL_EGG)
+        if (pet.needs.energy == 0) return PetActionResult.Rejected(Rejection.SLEEPING)
         if (pet.needs.energy < 10) return PetActionResult.Rejected(Rejection.TOO_TIRED)
         return PetActionResult.Success(pet.copy(
             needs = pet.needs.copy(energy = pet.needs.energy - 10, happiness = pet.needs.happiness + 20).clamped(),
