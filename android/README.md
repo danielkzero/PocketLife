@@ -2,6 +2,8 @@
 
 Projeto nativo inicial. `app` contém a Activity e a interface Compose; `engine` é uma biblioteca Kotlin sem dependência de APIs Android.
 
+Os sprites ficam na pasta `../sprites` na raiz do projeto e são empacotados diretamente como assets Android. `nascimento/birth_00.png` também é sincronizado pelo Gradle para o ícone do app.
+
 ## Requisitos
 
 - JDK 21
@@ -15,6 +17,7 @@ Na pasta `android/`, execute individualmente:
 .\gradlew.bat --version
 .\gradlew.bat assembleDebug
 .\gradlew.bat testDebugUnitTest
+.\gradlew.bat connectedDebugAndroidTest
 adb devices -l
 .\gradlew.bat installDebug
 ```
