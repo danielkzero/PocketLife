@@ -34,6 +34,7 @@ import kotlin.math.roundToInt
 
 class PetOverlayService : Service() {
     private enum class Interaction { NONE, PICKUP, DRAG, RELEASE }
+    private enum class Action { NONE, JUMP, LIE, SLEEP, WAKE, SIT }
 
     private lateinit var windowManager: WindowManager
     private var overlay: View? = null
@@ -42,6 +43,11 @@ class PetOverlayService : Service() {
     private var petFrames: List<Bitmap> = emptyList()
     private var walkFrames: List<Bitmap> = emptyList()
     private var blinkFrames: List<Bitmap> = emptyList()
+    private var jumpFrames: List<Bitmap> = emptyList()
+    private var lieFrames: List<Bitmap> = emptyList()
+    private var sleepFrames: List<Bitmap> = emptyList()
+    private var wakeFrames: List<Bitmap> = emptyList()
+    private var sitFrames: List<Bitmap> = emptyList()
     private var pickupFrames: List<Bitmap> = emptyList()
     private var dragFrames: List<Bitmap> = emptyList()
     private var releaseFrames: List<Bitmap> = emptyList()
@@ -58,6 +64,9 @@ class PetOverlayService : Service() {
     private var nextBlinkAt = 0L
     private var interaction = Interaction.NONE
     private var interactionFrame = 0
+    private var action = Action.NONE
+    private var actionFrame = 0
+    private var idleTicks = 0
     private var walking = false
     private var screenOn = true
     private var screenReceiverRegistered = false
@@ -147,6 +156,31 @@ class PetOverlayService : Service() {
                     }
                     Interaction.NONE -> Unit
                 }
+            } else if (petIsBorn && action != Action.NONE) {
+                var actionFrames = actionFrames(action)
+                if (actionFrame >= actionFrames.size) {
+                    when (action) {
+                        Action.LIE -> {
+                            action = Action.SLEEP
+                            actionFrame = 0
+                            actionFrames = sleepFrames
+                        }
+                        Action.SLEEP -> {
+                            actionFrame = 0
+                        }
+                        else -> {
+                            action = Action.NONE
+                            actionFrame = 0
+                            idleFrame = 0
+                            setPetFrame(petFrames.first())
+                            animationHandler.postDelayed(this, IDLE_FRAME_DELAY_MS)
+                            return
+                        }
+                    }
+                }
+                setPetFrame(actionFrames[actionFrame])
+                actionFrame++
+                animationHandler.postDelayed(this, actionFrameDelay())
             } else if (petIsBorn) {
                 when {
                     walking -> {
@@ -174,6 +208,12 @@ class PetOverlayService : Service() {
                         animationHandler.postDelayed(this, BLINK_FRAME_DELAY_MS)
                     }
                     else -> {
+                        idleTicks++
+                        if (idleTicks >= IDLE_TICKS_BEFORE_SIT) {
+                            idleTicks = 0
+                            action = Action.SIT
+                            actionFrame = 0
+                        }
                         idleFrame = (idleFrame + 1) % petFrames.size
                         setPetFrame(petFrames[idleFrame])
                         animationHandler.postDelayed(this, IDLE_FRAME_DELAY_MS)
@@ -232,6 +272,10 @@ class PetOverlayService : Service() {
             setWalking(intent.getBooleanExtra(EXTRA_WALKING, false))
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_SLEEP) {
+            setSleeping(intent.getBooleanExtra(EXTRA_SLEEPING, false))
+            return START_NOT_STICKY
+        }
         if (!Settings.canDrawOverlays(this)) {
             stopSelf()
             return START_NOT_STICKY
@@ -239,7 +283,8 @@ class PetOverlayService : Service() {
         val born = intent?.getBooleanExtra(EXTRA_PET_BORN, false) ?: false
         val initialEmotion = intent?.getStringExtra(EXTRA_EMOTION)
         val initialWalking = intent?.getBooleanExtra(EXTRA_WALKING, false) ?: false
-        if (overlay == null) showOverlay(born, initialEmotion, initialWalking)
+        val initialSleeping = intent?.getBooleanExtra(EXTRA_SLEEPING, false) ?: false
+        if (overlay == null) showOverlay(born, initialEmotion, initialWalking, initialSleeping)
         else {
             if (initialEmotion != null) showEmotion(initialEmotion)
             if (born && !petIsBorn && !hatching) {
@@ -254,24 +299,34 @@ class PetOverlayService : Service() {
             } else if (born && petIsBorn && walking != initialWalking) {
                 setWalking(initialWalking)
             }
+            if (born && petIsBorn && initialSleeping != (action == Action.SLEEP || action == Action.LIE)) {
+                setSleeping(initialSleeping)
+            }
         }
         return START_NOT_STICKY
     }
 
-    private fun showOverlay(born: Boolean, initialEmotion: String?, initialWalking: Boolean) {
+    private fun showOverlay(born: Boolean, initialEmotion: String?, initialWalking: Boolean, initialSleeping: Boolean) {
         birthFrames = SpriteLoader.loadFrames(this, "nascimento", "birth")
         petFrames = SpriteLoader.loadFrames(this, "ocioso", "pet")
         walkFrames = SpriteLoader.loadFrames(this, "caminhando", "walk", SpriteLoader.WALK_FRAME_COUNT)
         blinkFrames = SpriteLoader.loadFrames(this, "piscando", "blink", SpriteLoader.BLINK_FRAME_COUNT)
+        jumpFrames = SpriteLoader.loadFrames(this, "pulando", "jump", SpriteLoader.JUMP_FRAME_COUNT)
+        lieFrames = SpriteLoader.loadFrames(this, "deitando", "lie", SpriteLoader.LIE_FRAME_COUNT)
+        sleepFrames = SpriteLoader.loadFrames(this, "deitando", "sleep", SpriteLoader.SLEEP_FRAME_COUNT)
+        wakeFrames = SpriteLoader.loadFrames(this, "acordando", "wake", SpriteLoader.WAKE_FRAME_COUNT)
+        sitFrames = SpriteLoader.loadFrames(this, "sentando", "sit", SpriteLoader.SIT_FRAME_COUNT)
         pickupFrames = SpriteLoader.loadFrames(this, "arrastar", "pickup", SpriteLoader.PICKUP_FRAME_COUNT)
         dragFrames = SpriteLoader.loadFrames(this, "arrastar", "drag", SpriteLoader.DRAG_FRAME_COUNT)
         releaseFrames = SpriteLoader.loadFrames(this, "arrastar", "release", SpriteLoader.RELEASE_FRAME_COUNT)
         petIsBorn = born
         walking = born && initialWalking
+        action = if (born && initialSleeping) Action.SLEEP else Action.NONE
         blinking = false
         nextBlinkAt = SystemClock.uptimeMillis() + BLINK_INTERVAL_MS
         val initialFrame = when {
             !born -> birthFrames.first()
+            initialSleeping -> sleepFrames.first()
             walking -> walkFrames.first()
             else -> petFrames.first()
         }
@@ -391,6 +446,7 @@ class PetOverlayService : Service() {
     private fun setWalking(isWalking: Boolean) {
         if (!petIsBorn || hatching || walking == isWalking) return
         walking = isWalking
+        if (isWalking && action == Action.SIT) action = Action.NONE
         blinking = false
         blinkFrame = 0
         walkFrame = 0
@@ -398,6 +454,33 @@ class PetOverlayService : Service() {
         nextBlinkAt = SystemClock.uptimeMillis() + BLINK_INTERVAL_MS
         setPetFrame(if (walking) walkFrames.first() else petFrames.first())
         startFrameLoop()
+    }
+
+    private fun setSleeping(isSleeping: Boolean) {
+        if (!petIsBorn || hatching) return
+        val nextAction = if (isSleeping) Action.LIE else Action.WAKE
+        if (isSleeping && (action == Action.SLEEP || action == Action.LIE)) return
+        if (!isSleeping && action != Action.SLEEP && action != Action.LIE) return
+        walking = false
+        interaction = Interaction.NONE
+        action = nextAction
+        actionFrame = 0
+        startFrameLoop()
+    }
+
+    private fun actionFrames(current: Action): List<Bitmap> = when (current) {
+        Action.JUMP -> jumpFrames
+        Action.LIE -> lieFrames
+        Action.SLEEP -> sleepFrames
+        Action.WAKE -> wakeFrames
+        Action.SIT -> sitFrames
+        Action.NONE -> petFrames
+    }
+
+    private fun actionFrameDelay(): Long = when (action) {
+        Action.SIT -> SIT_FRAME_DELAY_MS
+        Action.SLEEP -> SLEEP_FRAME_DELAY_MS
+        else -> ACTION_FRAME_DELAY_MS
     }
 
     private fun beginPickup() {
@@ -443,6 +526,7 @@ class PetOverlayService : Service() {
     private fun playHatching() {
         if (overlay == null || birthFrames.size != SpriteLoader.FRAME_COUNT || hatching) return
         hatching = true
+        action = Action.NONE
         petIsBorn = false
         walking = false
         blinking = false
@@ -454,6 +538,11 @@ class PetOverlayService : Service() {
 
     private fun showEmotion(name: String) {
         if (overlay == null || name !in EMOTION_SPRITES) return
+        if (name == "21_motion" && petIsBorn) {
+            action = Action.JUMP
+            actionFrame = 0
+            startFrameLoop()
+        }
         val sticker = emotionImage ?: return
         val nextBitmap = SpriteLoader.loadBitmap(this, "onomatopeias/$name.png")
         animationHandler.removeCallbacks(hideEmotion)
@@ -513,11 +602,17 @@ class PetOverlayService : Service() {
         petFrames.forEach { if (!it.isRecycled) it.recycle() }
         walkFrames.forEach { if (!it.isRecycled) it.recycle() }
         blinkFrames.forEach { if (!it.isRecycled) it.recycle() }
+        (jumpFrames + lieFrames + sleepFrames + wakeFrames + sitFrames).forEach { if (!it.isRecycled) it.recycle() }
         emotionBitmap?.let { if (!it.isRecycled) it.recycle() }
         birthFrames = emptyList()
         petFrames = emptyList()
         walkFrames = emptyList()
         blinkFrames = emptyList()
+        jumpFrames = emptyList()
+        lieFrames = emptyList()
+        sleepFrames = emptyList()
+        wakeFrames = emptyList()
+        sitFrames = emptyList()
         petImage = null
         emotionImage = null
         emotionBitmap = null
@@ -533,6 +628,7 @@ class PetOverlayService : Service() {
         private const val ACTION_HATCH = "com.danikzero.pocketlife.overlay.HATCH"
         private const val ACTION_EMOTION = "com.danikzero.pocketlife.overlay.EMOTION"
         private const val ACTION_MOVEMENT = "com.danikzero.pocketlife.overlay.MOVEMENT"
+        private const val ACTION_SLEEP = "com.danikzero.pocketlife.overlay.SLEEP"
         private const val CHANNEL_ID = "pet_overlay"
         private const val NOTIFICATION_ID = 21
         private const val PREFERENCES = "pet_overlay"
@@ -541,11 +637,16 @@ class PetOverlayService : Service() {
         private const val EXTRA_PET_BORN = "pet_is_born"
         private const val EXTRA_EMOTION = "emotion_sprite"
         private const val EXTRA_WALKING = "pet_is_walking"
+        private const val EXTRA_SLEEPING = "pet_is_sleeping"
         private const val HATCH_FRAME_DELAY_MS = 180L
         private const val IDLE_FRAME_DELAY_MS = 180L
         private const val WALK_FRAME_DELAY_MS = 140L
         private const val BLINK_INTERVAL_MS = 5_500L
         private const val BLINK_FRAME_DELAY_MS = 100L
+        private const val ACTION_FRAME_DELAY_MS = 110L
+        private const val SIT_FRAME_DELAY_MS = 170L
+        private const val SLEEP_FRAME_DELAY_MS = 260L
+        private const val IDLE_TICKS_BEFORE_SIT = 24
         private const val INTERACTION_FRAME_DELAY_MS = 90L
         private const val DRAG_LERP_SPEED = 16f
         private const val DRAG_FRAME_DELAY_MS = 16L
@@ -559,11 +660,12 @@ class PetOverlayService : Service() {
         )
         @Volatile private var running = false
 
-        fun start(context: Context, petIsBorn: Boolean = false, emotion: String? = null, walking: Boolean = false) {
+        fun start(context: Context, petIsBorn: Boolean = false, emotion: String? = null, walking: Boolean = false, sleeping: Boolean = false) {
             val intent = Intent(context, PetOverlayService::class.java)
                 .putExtra(EXTRA_PET_BORN, petIsBorn)
                 .putExtra(EXTRA_EMOTION, emotion)
                 .putExtra(EXTRA_WALKING, walking)
+                .putExtra(EXTRA_SLEEPING, sleeping)
             ContextCompat.startForegroundService(context, intent)
         }
 
@@ -587,6 +689,12 @@ class PetOverlayService : Service() {
             if (running) context.startService(Intent(context, PetOverlayService::class.java)
                 .setAction(ACTION_MOVEMENT)
                 .putExtra(EXTRA_WALKING, walking))
+        }
+
+        fun setSleeping(context: Context, sleeping: Boolean) {
+            if (running) context.startService(Intent(context, PetOverlayService::class.java)
+                .setAction(ACTION_SLEEP)
+                .putExtra(EXTRA_SLEEPING, sleeping))
         }
     }
 }

@@ -13,6 +13,11 @@ object SpriteLoader {
     const val PICKUP_FRAME_COUNT = 5
     const val DRAG_FRAME_COUNT = 4
     const val RELEASE_FRAME_COUNT = 3
+    const val JUMP_FRAME_COUNT = 10
+    const val LIE_FRAME_COUNT = 2
+    const val SLEEP_FRAME_COUNT = 8
+    const val WAKE_FRAME_COUNT = 8
+    const val SIT_FRAME_COUNT = 6
 
     fun loadBitmap(context: Context, path: String): Bitmap =
         context.assets.open(path).use { stream ->

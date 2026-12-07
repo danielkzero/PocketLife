@@ -93,6 +93,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class PetAnimation { IDLE, WALK, BLINK, SIT, JUMP, LIE, SLEEP, WAKE }
+
 @androidx.compose.runtime.Composable
 private fun PocketLifeScreen(repository: PetStore, explorationRepository: ExplorationRepository) {
     val scope = rememberCoroutineScope()
@@ -102,6 +104,9 @@ private fun PocketLifeScreen(repository: PetStore, explorationRepository: Explor
     var hatching by remember { mutableStateOf(false) }
     var eggFrame by remember { mutableStateOf(0) }
     var isWalking by remember { mutableStateOf(false) }
+    var jumping by remember { mutableStateOf(false) }
+    var waking by remember { mutableStateOf(false) }
+    var wasSleeping by remember { mutableStateOf(false) }
     var petEmotion by remember { mutableStateOf<String?>(null) }
     var messageId by remember { mutableStateOf<Int?>(null) }
     var overlayHelp by remember { mutableStateOf(false) }
@@ -113,6 +118,7 @@ private fun PocketLifeScreen(repository: PetStore, explorationRepository: Explor
                 pet?.stage == LifeStage.BABY,
                 pet?.takeIf { it.stage == LifeStage.BABY }?.let(::petMoodEmotion),
                 isWalking,
+                pet?.let { it.stage == LifeStage.BABY && it.needs.energy == 0 } == true,
             )
         }
     }
@@ -122,6 +128,25 @@ private fun PocketLifeScreen(repository: PetStore, explorationRepository: Explor
             delay(1_700)
             petEmotion = null
         }
+    }
+    LaunchedEffect(jumping) {
+        if (jumping) {
+            delay(JUMP_ANIMATION_DURATION_MS)
+            jumping = false
+        }
+    }
+
+    LaunchedEffect(pet?.id, pet?.stage, pet?.needs?.energy) {
+        val isSleeping = pet?.let { it.stage == LifeStage.BABY && it.needs.energy == 0 } == true
+        if (wasSleeping && !isSleeping) {
+            waking = true
+            PetOverlayService.setSleeping(context, false)
+            delay(WAKE_ANIMATION_DURATION_MS)
+            waking = false
+        } else {
+            PetOverlayService.setSleeping(context, isSleeping)
+        }
+        wasSleeping = isSleeping
     }
 
     LaunchedEffect(pet?.id, pet?.name, pet?.stage) {
@@ -186,6 +211,7 @@ private fun PocketLifeScreen(repository: PetStore, explorationRepository: Explor
                             pet?.stage == LifeStage.BABY,
                             pet?.takeIf { it.stage == LifeStage.BABY }?.let(::petMoodEmotion),
                             isWalking,
+                            pet?.let { it.stage == LifeStage.BABY && it.needs.energy == 0 } == true,
                         )
                     }
                     else overlayHelp = true
@@ -220,6 +246,9 @@ private fun PocketLifeScreen(repository: PetStore, explorationRepository: Explor
                         birthFrame = 0,
                         emotionName = petEmotion ?: petMoodEmotion(currentPet),
                         walking = isWalking,
+                        jumping = jumping,
+                        sleeping = currentPet.needs.energy == 0,
+                        waking = waking,
                     )
                     Text(currentPet.name, style = MaterialTheme.typography.headlineSmall)
                     Text(stringResource(R.string.pet_description), style = MaterialTheme.typography.bodyMedium)
@@ -265,6 +294,7 @@ private fun PocketLifeScreen(repository: PetStore, explorationRepository: Explor
                                 val result = repository.play()
                                 messageId = resultMessage(result)
                                 if (result is PetActionResult.Success) {
+                                    jumping = true
                                     petEmotion = "21_motion"
                                     PetOverlayService.showEmotion(context, "21_motion")
                                 }
@@ -477,7 +507,15 @@ private fun ExplorationPanel(
 }
 
 @androidx.compose.runtime.Composable
-private fun PetSprite(isEgg: Boolean, birthFrame: Int, emotionName: String?, walking: Boolean = false) {
+private fun PetSprite(
+    isEgg: Boolean,
+    birthFrame: Int,
+    emotionName: String?,
+    walking: Boolean = false,
+    jumping: Boolean = false,
+    sleeping: Boolean = false,
+    waking: Boolean = false,
+) {
     val context = LocalContext.current
     val frames = remember(context, isEgg) {
         if (isEgg) SpriteLoader.loadImageFrames(context, "nascimento", "birth")
@@ -491,50 +529,74 @@ private fun PetSprite(isEgg: Boolean, birthFrame: Int, emotionName: String?, wal
         if (isEgg) emptyList()
         else SpriteLoader.loadImageFrames(context, "piscando", "blink", SpriteLoader.BLINK_FRAME_COUNT)
     }
+    val jumpFrames = remember(context, isEgg) {
+        if (isEgg) emptyList() else SpriteLoader.loadImageFrames(context, "pulando", "jump", SpriteLoader.JUMP_FRAME_COUNT)
+    }
+    val lieFrames = remember(context, isEgg) {
+        if (isEgg) emptyList() else SpriteLoader.loadImageFrames(context, "deitando", "lie", SpriteLoader.LIE_FRAME_COUNT)
+    }
+    val sleepFrames = remember(context, isEgg) {
+        if (isEgg) emptyList() else SpriteLoader.loadImageFrames(context, "deitando", "sleep", SpriteLoader.SLEEP_FRAME_COUNT)
+    }
+    val wakeFrames = remember(context, isEgg) {
+        if (isEgg) emptyList() else SpriteLoader.loadImageFrames(context, "acordando", "wake", SpriteLoader.WAKE_FRAME_COUNT)
+    }
+    val sitFrames = remember(context, isEgg) {
+        if (isEgg) emptyList() else SpriteLoader.loadImageFrames(context, "sentando", "sit", SpriteLoader.SIT_FRAME_COUNT)
+    }
+    var animation by remember(isEgg) { mutableStateOf(PetAnimation.IDLE) }
+    var animationFrame by remember(isEgg) { mutableStateOf(0) }
     var idleFrame by remember(isEgg) { mutableStateOf(0) }
-    var walkingFrame by remember(isEgg) { mutableStateOf(0) }
-    var blinkFrame by remember(isEgg) { mutableStateOf(0) }
-    var blinking by remember(isEgg) { mutableStateOf(false) }
-    LaunchedEffect(isEgg) {
-        if (!isEgg) {
-            while (true) {
-                delay(180)
-                idleFrame = (idleFrame + 1) % frames.size
+
+    LaunchedEffect(isEgg, walking, jumping, sleeping, waking) {
+        if (isEgg) return@LaunchedEffect
+
+        suspend fun play(mode: PetAnimation, sequence: List<androidx.compose.ui.graphics.ImageBitmap>, frameDelay: Long) {
+            animation = mode
+            for (index in sequence.indices) {
+                animationFrame = index
+                delay(frameDelay)
             }
         }
-    }
-    LaunchedEffect(walking, isEgg) {
-        if (walking && !isEgg) {
-            while (true) {
-                delay(WALKING_FRAME_DELAY_MS)
-                walkingFrame = (walkingFrame + 1) % walkingFrames.size
+
+        if (jumping) play(PetAnimation.JUMP, jumpFrames, ACTION_FRAME_DELAY_MS)
+        if (waking) play(PetAnimation.WAKE, wakeFrames, ACTION_FRAME_DELAY_MS)
+
+        when {
+            sleeping -> {
+                play(PetAnimation.LIE, lieFrames, ACTION_FRAME_DELAY_MS)
+                while (true) play(PetAnimation.SLEEP, sleepFrames, SLEEP_FRAME_DELAY_MS)
             }
-        } else {
-            walkingFrame = 0
-        }
-    }
-    LaunchedEffect(walking, isEgg) {
-        if (!isEgg && !walking) {
-            while (true) {
-                delay(BLINK_INTERVAL_MS)
-                blinking = true
-                for (frame in blinkFrames.indices) {
-                    blinkFrame = frame
-                    delay(BLINK_FRAME_DELAY_MS)
+            walking -> {
+                while (true) play(PetAnimation.WALK, walkingFrames, WALKING_FRAME_DELAY_MS)
+            }
+            else -> {
+                while (true) {
+                    play(PetAnimation.IDLE, frames, IDLE_FRAME_DELAY_MS)
+                    idleFrame = (idleFrame + 1) % frames.size
+                    play(PetAnimation.BLINK, blinkFrames, BLINK_FRAME_DELAY_MS)
+                    play(PetAnimation.IDLE, frames, IDLE_FRAME_DELAY_MS)
+                    idleFrame = (idleFrame + 1) % frames.size
+                    play(PetAnimation.SIT, sitFrames, SIT_FRAME_DELAY_MS)
                 }
-                blinking = false
-                blinkFrame = 0
             }
-        } else {
-            blinking = false
-            blinkFrame = 0
         }
     }
     val sprite = when {
         isEgg -> frames[birthFrame.coerceIn(frames.indices)]
-        walking -> walkingFrames[walkingFrame]
-        blinking -> blinkFrames[blinkFrame]
-        else -> frames[idleFrame]
+        else -> {
+            val sequence = when (animation) {
+                PetAnimation.IDLE -> frames
+                PetAnimation.WALK -> walkingFrames
+                PetAnimation.BLINK -> blinkFrames
+                PetAnimation.SIT -> sitFrames
+                PetAnimation.JUMP -> jumpFrames
+                PetAnimation.LIE -> lieFrames
+                PetAnimation.SLEEP -> sleepFrames
+                PetAnimation.WAKE -> wakeFrames
+            }
+            sequence[animationFrame.coerceIn(sequence.indices)]
+        }
     }
     val emotion = remember(context, emotionName) {
         emotionName?.let { SpriteLoader.loadImageBitmap(context, "onomatopeias/$it.png") }
@@ -542,7 +604,16 @@ private fun PetSprite(isEgg: Boolean, birthFrame: Int, emotionName: String?, wal
     Box(modifier = Modifier.size(220.dp), contentAlignment = Alignment.Center) {
         Image(
             bitmap = sprite,
-            contentDescription = stringResource(if (isEgg) R.string.egg_sprite_description else R.string.pet_sprite_description),
+            contentDescription = stringResource(
+                when {
+                    isEgg -> R.string.egg_sprite_description
+                    sleeping -> R.string.pet_sleeping_description
+                    walking -> R.string.pet_walking_description
+                    jumping -> R.string.pet_playing_description
+                    waking -> R.string.pet_waking_description
+                    else -> R.string.pet_sprite_description
+                },
+            ),
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize(),
         )
@@ -580,3 +651,9 @@ private const val WALKING_ANIMATION_HOLD_MS = 2_500L
 private const val WALKING_FRAME_DELAY_MS = 140L
 private const val BLINK_INTERVAL_MS = 5_500L
 private const val BLINK_FRAME_DELAY_MS = 100L
+private const val IDLE_FRAME_DELAY_MS = 180L
+private const val SIT_FRAME_DELAY_MS = 170L
+private const val ACTION_FRAME_DELAY_MS = 110L
+private const val SLEEP_FRAME_DELAY_MS = 260L
+private const val JUMP_ANIMATION_DURATION_MS = 1_200L
+private const val WAKE_ANIMATION_DURATION_MS = 1_000L

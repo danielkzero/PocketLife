@@ -1,4 +1,7 @@
 # Changelog
+## Novas animações do bichinho — 2026-12-07
+Integrados os sprites enviados em `acordando/`, `deitando/`, `pulando/` e `sentando/` na tela principal e no overlay: o pet senta durante o repouso, pula ao brincar, deita e dorme quando a energia chega a zero, e reproduz a sequência de acordar ao recuperar energia. `testDebugUnitTest` e `assembleDebug` passaram. Instalação e validação visual no aparelho ainda pendentes.
+
 ## Minijogo de exploração sem sensor — 2026-12-07
 Adicionada a expedição alternativa quente/frio para jogar sem contador de passos. Cada início cria um encontro persistente sem modificar o progresso físico; permite no máximo um novo encontro a cada 24 horas. A busca pode ser retomada, e o resgate do loot segue transacional/idempotente. Incluído migration Room 4→5 e teste instrumentado de limite/resgate. `testDebugUnitTest` e `assembleDebug` passaram; o teste instrumentado compilou, mas não iniciou: instalação no dispositivo bloqueada com `INSTALL_FAILED_USER_RESTRICTED` (0 testes executados).
 

@@ -6,6 +6,10 @@
     <string name="egg_description">Um ovo misterioso espera por um nome.</string>
     <string name="egg_sprite_description">Ovo rosado em sequência de eclosão</string>
     <string name="pet_sprite_description">Seu bichinho virtual em animação ociosa</string>
+    <string name="pet_walking_description">Seu bichinho está caminhando</string>
+    <string name="pet_playing_description">Seu bichinho está pulando durante a brincadeira</string>
+    <string name="pet_sleeping_description">Seu bichinho está deitado e dormindo</string>
+    <string name="pet_waking_description">Seu bichinho está acordando</string>
     <string name="pet_name_label">Nome da criatura</string>
     <string name="hatch_button">Dar boas-vindas</string>
     <string name="regenerate_name_button">Sortear outro nome</string>
