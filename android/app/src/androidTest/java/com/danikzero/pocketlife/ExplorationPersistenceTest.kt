@@ -57,6 +57,20 @@ class ExplorationPersistenceTest {
             assertFalse(exploration.claimReady(pet.id))
             assertEquals(1, exploration.inventory(pet.id).single { it.itemId == "wood" }.quantity)
 
+            val manualAvailability = exploration.manualExpeditionStatus(pet.id)
+            assertTrue(manualAvailability.canStart)
+            val manualSearch = exploration.startManualExpedition(pet.id)
+            assertEquals(InvestigationStatus.SEARCHING, manualSearch?.status)
+            assertEquals(manualSearch?.encounterId, exploration.startManualExpedition(pet.id)?.encounterId)
+            assertTrue(exploration.manualExpeditionStatus(pet.id).hasActiveEncounter)
+            assertEquals(0, exploration.loadOrCreate(pet.id).progress)
+            assertEquals(InvestigationStatus.SOLVED, exploration.guessInvestigation(pet.id, manualSearch!!.target)?.status)
+            assertTrue(exploration.claimReady(pet.id))
+            assertFalse(exploration.claimReady(pet.id))
+            assertEquals(2, exploration.inventory(pet.id).single { it.itemId == "wood" }.quantity)
+            assertFalse(exploration.manualExpeditionStatus(pet.id).canStart)
+            assertEquals(null, exploration.startManualExpedition(pet.id))
+
             database.close()
             context.deleteDatabase(databaseName)
         }

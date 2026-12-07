@@ -8,10 +8,18 @@ import com.danikzero.pocketlife.engine.ExplorationUpdate
 import com.danikzero.pocketlife.engine.InvestigationProgress
 import com.danikzero.pocketlife.engine.InvestigationRules
 import com.danikzero.pocketlife.engine.InvestigationStatus
+import com.danikzero.pocketlife.engine.LootTable
 import com.danikzero.pocketlife.engine.GameClock
 import com.danikzero.pocketlife.engine.RandomSource
 import com.danikzero.pocketlife.engine.SystemRandomSource
 import java.util.UUID
+
+data class ManualExpeditionStatus(
+    val canStart: Boolean,
+    val hasActiveEncounter: Boolean,
+    val blockedByPhysicalDiscovery: Boolean,
+    val nextAvailableAt: Long?,
+)
 
 class ExplorationRepository(
     private val database: PocketLifeDatabase,
@@ -26,19 +34,76 @@ class ExplorationRepository(
 
     suspend fun inventory(petId: String): List<InventoryEntity> = dao.getInventory(petId)
 
+    suspend fun manualExpeditionStatus(petId: String): ManualExpeditionStatus = database.withTransaction {
+        val now = clock.nowMillis()
+        val manual = dao.getManualExpedition(petId)
+        val manualEncounter = manual?.encounterId?.let { dao.getEncounter(it) }
+        val active = manualEncounter != null && manualEncounter.status != InvestigationStatus.CLAIMED.name
+        val blockedByPhysical = dao.getState(petId)?.status == ExplorationStatus.READY.name
+        val availableAt = manual?.lastStartedAt?.takeIf { it > 0L }?.plus(MANUAL_EXPEDITION_COOLDOWN_MS)
+        ManualExpeditionStatus(
+            canStart = !active && !blockedByPhysical && (availableAt == null || now >= availableAt),
+            hasActiveEncounter = active,
+            blockedByPhysicalDiscovery = blockedByPhysical,
+            nextAvailableAt = availableAt,
+        )
+    }
+
+    suspend fun startManualExpedition(petId: String): InvestigationProgress? = database.withTransaction {
+        val manual = dao.getManualExpedition(petId)
+        val activeEncounter = manual?.encounterId?.let { dao.getEncounter(it) }
+        if (activeEncounter != null && activeEncounter.status != InvestigationStatus.CLAIMED.name) {
+            return@withTransaction activeEncounter.toDomain()
+        }
+        val now = clock.nowMillis()
+        val availableAt = manual?.lastStartedAt?.takeIf { it > 0L }?.plus(MANUAL_EXPEDITION_COOLDOWN_MS)
+        if (availableAt != null && now < availableAt) return@withTransaction null
+        if (dao.getState(petId)?.status == ExplorationStatus.READY.name) return@withTransaction null
+
+        val encounterId = UUID.randomUUID().toString()
+        val encounter = EncounterEntity(
+            id = encounterId,
+            petId = petId,
+            status = InvestigationStatus.SEARCHING.name,
+            lootId = LootTable.roll(random),
+            createdAt = now,
+            claimedAt = null,
+            investigationTarget = InvestigationRules.target(random),
+            investigationAttempts = 0,
+            investigationFound = false,
+            lastFeedback = null,
+        )
+        dao.insertEncounter(encounter)
+        dao.putManualExpedition(ManualExpeditionEntity(petId, now, encounterId))
+        dao.insertEvent(GameEventEntity(UUID.randomUUID().toString(), petId, "manual_expedition_started", 1, "{}", now))
+        encounter.toDomain()
+    }
+
     suspend fun investigation(petId: String): InvestigationProgress? {
+        val activeManual = dao.getManualExpedition(petId)?.encounterId?.let { dao.getEncounter(it) }
+        if (activeManual != null && activeManual.status != InvestigationStatus.CLAIMED.name) return activeManual.toDomain()
         val id = dao.getState(petId)?.encounterId ?: return null
         return dao.getEncounter(id)?.toDomain()
     }
 
     suspend fun startInvestigation(petId: String): InvestigationProgress? = database.withTransaction {
+        val activeManual = dao.getManualExpedition(petId)?.encounterId?.let { dao.getEncounter(it) }
+        if (activeManual != null && activeManual.status != InvestigationStatus.CLAIMED.name) {
+            if (activeManual.status == InvestigationStatus.READY.name) dao.startInvestigation(activeManual.id)
+            return@withTransaction dao.getEncounter(activeManual.id)?.toDomain()
+        }
         val id = dao.getState(petId)?.encounterId ?: return@withTransaction null
         dao.startInvestigation(id)
         dao.getEncounter(id)?.toDomain()
     }
 
     suspend fun guessInvestigation(petId: String, location: Int): InvestigationProgress? = database.withTransaction {
-        val id = dao.getState(petId)?.encounterId ?: return@withTransaction null
+        val activeManual = dao.getManualExpedition(petId)?.encounterId?.let { dao.getEncounter(it) }
+        val id = if (activeManual != null && activeManual.status != InvestigationStatus.CLAIMED.name) {
+            activeManual.id
+        } else {
+            dao.getState(petId)?.encounterId
+        } ?: return@withTransaction null
         val encounter = dao.getEncounter(id) ?: return@withTransaction null
         val updated = InvestigationRules.guess(encounter.toDomain(), location)
         if (updated == encounter.toDomain()) return@withTransaction updated
@@ -76,6 +141,16 @@ class ExplorationRepository(
     }
 
     suspend fun claimReady(petId: String): Boolean = database.withTransaction {
+        val manual = dao.getManualExpedition(petId)
+        val manualEncounterId = manual?.encounterId
+        val manualEncounter = manualEncounterId?.let { dao.getEncounter(it) }
+        if (manual != null && manualEncounter?.status == InvestigationStatus.SOLVED.name) {
+            if (dao.claimEncounter(manualEncounter.id, clock.nowMillis()) != 1) return@withTransaction false
+            dao.addLoot(petId, manualEncounter.lootId)
+            dao.putManualExpedition(manual.copy(encounterId = null))
+            dao.insertEvent(GameEventEntity(UUID.randomUUID().toString(), petId, "manual_encounter_claimed", 1, "{}", clock.nowMillis()))
+            return@withTransaction true
+        }
         val state = dao.getState(petId)?.toDomain() ?: return@withTransaction false
         val encounterId = state.encounterId ?: return@withTransaction false
         val lootId = state.lootId ?: return@withTransaction false
@@ -105,6 +180,10 @@ class ExplorationRepository(
             )
             dao.insertEvent(GameEventEntity(UUID.randomUUID().toString(), petId, "encounter_ready", 1, "{}", clock.nowMillis()))
         }
+    }
+
+    private companion object {
+        const val MANUAL_EXPEDITION_COOLDOWN_MS = 24L * 60L * 60L * 1_000L
     }
 
     private fun ExplorationEntity.toDomain() = ExplorationState(

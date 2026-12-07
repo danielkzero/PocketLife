@@ -20,6 +20,12 @@ abstract class ExplorationDao {
     @Query("SELECT * FROM encounters WHERE id = :id")
     abstract suspend fun getEncounter(id: String): EncounterEntity?
 
+    @Query("SELECT * FROM manual_expeditions WHERE petId = :petId")
+    abstract suspend fun getManualExpedition(petId: String): ManualExpeditionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun putManualExpedition(expedition: ManualExpeditionEntity)
+
     @Query("SELECT * FROM inventory WHERE petId = :petId AND quantity > 0 ORDER BY itemId")
     abstract suspend fun getInventory(petId: String): List<InventoryEntity>
 

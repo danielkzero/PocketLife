@@ -1,6 +1,7 @@
 package com.danikzero.pocketlife
 
 import android.os.Bundle
+import android.os.Build
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -55,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import com.danikzero.pocketlife.data.PetRepository
 import com.danikzero.pocketlife.data.ExplorationRepository
+import com.danikzero.pocketlife.data.ExplorationNotifier
+import com.danikzero.pocketlife.data.ManualExpeditionStatus
 import com.danikzero.pocketlife.data.PocketLifeDatabase
 import com.danikzero.pocketlife.engine.Pet
 import com.danikzero.pocketlife.engine.PetActionResult
@@ -73,7 +76,12 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val database by lazy {
         Room.databaseBuilder(applicationContext, PocketLifeDatabase::class.java, "pocketlife.db")
-            .addMigrations(PocketLifeDatabase.MIGRATION_1_2, PocketLifeDatabase.MIGRATION_2_3, PocketLifeDatabase.MIGRATION_3_4)
+            .addMigrations(
+                PocketLifeDatabase.MIGRATION_1_2,
+                PocketLifeDatabase.MIGRATION_2_3,
+                PocketLifeDatabase.MIGRATION_3_4,
+                PocketLifeDatabase.MIGRATION_4_5,
+            )
             .build()
     }
     private val repository by lazy { PetRepository(database, SystemGameClock) }
@@ -314,23 +322,38 @@ private fun ExplorationPanel(
     var exploration by remember(pet.id) { mutableStateOf<com.danikzero.pocketlife.engine.ExplorationState?>(null) }
     var investigation by remember(pet.id) { mutableStateOf<InvestigationProgress?>(null) }
     var inventory by remember(pet.id) { mutableStateOf(emptyList<com.danikzero.pocketlife.data.InventoryEntity>()) }
+    var manualStatus by remember(pet.id) { mutableStateOf<ManualExpeditionStatus?>(null) }
     var recognitionGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED)
     }
+    var notificationPermissionGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
     var previousStepCount by remember(pet.id) { mutableStateOf<Long?>(null) }
     var walkingEvent by remember(pet.id) { mutableStateOf(0) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notificationPermissionGranted = it
+    }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         recognitionGranted = it
     }
+    val sensorManager = remember(context) { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
+    val stepSensor = remember(sensorManager) { sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) }
 
     LaunchedEffect(pet.id) {
         exploration = repository.loadOrCreate(pet.id)
         investigation = repository.investigation(pet.id)
         inventory = repository.inventory(pet.id)
+        manualStatus = repository.manualExpeditionStatus(pet.id)
+        while (true) {
+            delay(60_000)
+            manualStatus = repository.manualExpeditionStatus(pet.id)
+        }
     }
     DisposableEffect(pet.id, recognitionGranted) {
-        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        val stepSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 val steps = event.values.firstOrNull()?.toLong() ?: return
@@ -346,7 +369,9 @@ private fun ExplorationPanel(
                 }
                 val boot = android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0)
                 scope.launch {
-                    exploration = repository.recordSensorValue(pet.id, steps, boot).state
+                    val update = repository.recordSensorValue(pet.id, steps, boot)
+                    exploration = update.state
+                    ExplorationNotifier.notifyIfScreenIsOff(context, update)
                 }
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -362,8 +387,34 @@ private fun ExplorationPanel(
             Button(onClick = { permissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION) }) {
                 Text(stringResource(R.string.exploration_enable_steps))
             }
+        } else if (stepSensor == null) {
+            Text(stringResource(R.string.exploration_sensor_unavailable))
         } else {
             Text(stringResource(R.string.exploration_steps_enabled))
+            if (!notificationPermissionGranted) {
+                Text(stringResource(R.string.exploration_notification_explanation))
+                Button(onClick = {
+                    ExplorationNotifier.prepare(context)
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }) { Text(stringResource(R.string.exploration_enable_notifications)) }
+            }
+        }
+        if (pet.stage == LifeStage.BABY) {
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.manual_expedition_description))
+            manualStatus?.let { status ->
+                when {
+                    status.hasActiveEncounter -> Text(stringResource(R.string.manual_expedition_active))
+                    status.blockedByPhysicalDiscovery -> Text(stringResource(R.string.manual_expedition_finish_discovery))
+                    status.canStart -> Button(onClick = {
+                        scope.launch {
+                            investigation = repository.startManualExpedition(pet.id)
+                            manualStatus = repository.manualExpeditionStatus(pet.id)
+                        }
+                    }) { Text(stringResource(R.string.manual_expedition_start)) }
+                    else -> Text(stringResource(R.string.manual_expedition_cooldown))
+                }
+            }
         }
         exploration?.let { state ->
             LinearProgressIndicator(progress = { (state.progress.toFloat() / state.target).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
@@ -372,7 +423,9 @@ private fun ExplorationPanel(
                 com.danikzero.pocketlife.engine.ExplorationStatus.CLUE -> stringResource(R.string.exploration_clue)
                 com.danikzero.pocketlife.engine.ExplorationStatus.READY -> stringResource(R.string.exploration_ready)
             })
-            if (state.status == com.danikzero.pocketlife.engine.ExplorationStatus.READY) {
+            if (state.status == com.danikzero.pocketlife.engine.ExplorationStatus.READY ||
+                investigation?.status == InvestigationStatus.SEARCHING || investigation?.status == InvestigationStatus.SOLVED
+            ) {
                 investigation?.let { search ->
                     when (search.status) {
                         InvestigationStatus.READY -> {
@@ -406,6 +459,7 @@ private fun ExplorationPanel(
                                         exploration = repository.loadOrCreate(pet.id)
                                         investigation = repository.investigation(pet.id)
                                         inventory = repository.inventory(pet.id)
+                                        manualStatus = repository.manualExpeditionStatus(pet.id)
                                     }
                                 }
                             }) { Text(stringResource(R.string.exploration_claim)) }

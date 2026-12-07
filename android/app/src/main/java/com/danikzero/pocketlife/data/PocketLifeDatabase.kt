@@ -5,7 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [PetEntity::class, NeedsEntity::class, InventoryEntity::class, ExplorationEntity::class, EncounterEntity::class, GameEventEntity::class], version = 4, exportSchema = true)
+@Database(entities = [PetEntity::class, NeedsEntity::class, InventoryEntity::class, ExplorationEntity::class, EncounterEntity::class, GameEventEntity::class, ManualExpeditionEntity::class], version = 5, exportSchema = true)
 abstract class PocketLifeDatabase : RoomDatabase() {
     abstract fun petDao(): PetDao
     abstract fun explorationDao(): ExplorationDao
@@ -32,6 +32,11 @@ abstract class PocketLifeDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE encounters ADD COLUMN investigationAttempts INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE encounters ADD COLUMN investigationFound INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE encounters ADD COLUMN lastFeedback TEXT")
+            }
+        }
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS manual_expeditions (petId TEXT NOT NULL PRIMARY KEY, lastStartedAt INTEGER NOT NULL, encounterId TEXT, FOREIGN KEY(petId) REFERENCES pets(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
             }
         }
     }

@@ -94,6 +94,16 @@ data class GameEventEntity(
     val createdAt: Long,
 )
 
+@Entity(
+    tableName = "manual_expeditions",
+    foreignKeys = [ForeignKey(entity = PetEntity::class, parentColumns = ["id"], childColumns = ["petId"], onDelete = ForeignKey.CASCADE)],
+)
+data class ManualExpeditionEntity(
+    @PrimaryKey val petId: String,
+    val lastStartedAt: Long,
+    val encounterId: String?,
+)
+
 data class PetWithNeeds(
     @Embedded val pet: PetEntity,
     @Relation(parentColumn = "id", entityColumn = "petId") val needs: NeedsEntity?,

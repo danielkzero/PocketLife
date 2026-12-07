@@ -29,6 +29,7 @@ import androidx.core.content.ContextCompat
 import com.danikzero.pocketlife.MainActivity
 import com.danikzero.pocketlife.R
 import com.danikzero.pocketlife.sprites.SpriteLoader
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class PetOverlayService : Service() {
@@ -60,7 +61,38 @@ class PetOverlayService : Service() {
     private var walking = false
     private var screenOn = true
     private var screenReceiverRegistered = false
+    private var targetX = 0
+    private var targetY = 0
+    private var dragging = false
+    private var dragSmootherRunning = false
+    private var lastDragFrameAt = 0L
     private val animationHandler = Handler(Looper.getMainLooper())
+    private val dragSmoother = object : Runnable {
+        override fun run() {
+            if (!screenOn) {
+                dragSmootherRunning = false
+                return
+            }
+            val root = overlay
+            val currentParams = params
+            if (root == null || currentParams == null) {
+                dragSmootherRunning = false
+                return
+            }
+            val now = SystemClock.uptimeMillis()
+            val deltaSeconds = (now - lastDragFrameAt).coerceAtLeast(0L) / 1_000f
+            lastDragFrameAt = now
+            val factor = (deltaSeconds * DRAG_LERP_SPEED).coerceIn(0f, 1f)
+            currentParams.x = lerpCoordinate(currentParams.x, targetX, factor)
+            currentParams.y = lerpCoordinate(currentParams.y, targetY, factor)
+            runCatching { windowManager.updateViewLayout(root, currentParams) }
+            if (dragging || currentParams.x != targetX || currentParams.y != targetY) {
+                animationHandler.postDelayed(this, DRAG_FRAME_DELAY_MS)
+            } else {
+                dragSmootherRunning = false
+            }
+        }
+    }
     private val hideEmotion = Runnable {
         emotionImage?.animate()?.cancel()
         emotionImage?.visibility = View.GONE
@@ -156,10 +188,13 @@ class PetOverlayService : Service() {
                 Intent.ACTION_SCREEN_OFF -> {
                     screenOn = false
                     animationHandler.removeCallbacks(frameLoop)
+                    animationHandler.removeCallbacks(dragSmoother)
+                    dragSmootherRunning = false
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     screenOn = true
                     startFrameLoop()
+                    if (dragging || params?.x != targetX || params?.y != targetY) startDragSmoother()
                 }
             }
         }
@@ -278,6 +313,8 @@ class PetOverlayService : Service() {
             x = savedPosition.getInt(POSITION_X, dp(16)).coerceIn(0, (screen.widthPixels - dp(144)).coerceAtLeast(0))
             y = savedPosition.getInt(POSITION_Y, dp(120)).coerceIn(0, (screen.heightPixels - dp(144)).coerceAtLeast(0))
         }
+        targetX = windowParams.x
+        targetY = windowParams.y
         windowManager.addView(container, windowParams)
         overlay = container
         params = windowParams
@@ -300,6 +337,9 @@ class PetOverlayService : Service() {
                     lastX = event.rawX
                     initialX = currentParams.x
                     initialY = currentParams.y
+                    targetX = currentParams.x
+                    targetY = currentParams.y
+                    dragging = false
                     view.isPressed = true
                     beginPickup()
                     return true
@@ -308,28 +348,37 @@ class PetOverlayService : Service() {
                     val dragDistanceX = event.rawX - downX
                     val dragDistanceY = event.rawY - downY
                     if (kotlin.math.abs(dragDistanceX) >= dp(8) || kotlin.math.abs(dragDistanceY) >= dp(8)) {
+                        dragging = true
                         beginDragging(event.rawX - lastX)
+                        targetX = (initialX + (event.rawX - downX).roundToInt())
+                            .coerceIn(0, (resources.displayMetrics.widthPixels - view.width).coerceAtLeast(0))
+                        targetY = (initialY + (event.rawY - downY).roundToInt())
+                            .coerceIn(0, (resources.displayMetrics.heightPixels - view.height).coerceAtLeast(0))
+                        startDragSmoother()
                     }
                     lastX = event.rawX
-                    currentParams.x = (initialX + (event.rawX - downX).roundToInt()).coerceIn(0, resources.displayMetrics.widthPixels - view.width)
-                    currentParams.y = (initialY + (event.rawY - downY).roundToInt()).coerceIn(0, resources.displayMetrics.heightPixels - view.height)
-                    runCatching { windowManager.updateViewLayout(overlay ?: view, currentParams) }
                     return true
                 }
                 MotionEvent.ACTION_UP -> {
                     view.isPressed = false
+                    dragging = false
                     finishInteraction()
                     if (kotlin.math.abs(event.rawX - downX) < dp(8) && kotlin.math.abs(event.rawY - downY) < dp(8)) {
                         view.performClick()
                     } else {
                         getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
-                            .putInt(POSITION_X, currentParams.x)
-                            .putInt(POSITION_Y, currentParams.y)
+                            .putInt(POSITION_X, targetX)
+                            .putInt(POSITION_Y, targetY)
                             .apply()
                     }
                     return true
                 }
-                MotionEvent.ACTION_CANCEL -> { view.isPressed = false; finishInteraction(); return true }
+                MotionEvent.ACTION_CANCEL -> {
+                    view.isPressed = false
+                    dragging = false
+                    finishInteraction()
+                    return true
+                }
             }
             return false
         }
@@ -362,12 +411,13 @@ class PetOverlayService : Service() {
 
     private fun beginDragging(directionX: Float) {
         if (!petIsBorn || hatching) return
+        val wasDragging = interaction == Interaction.DRAG
         if (interaction != Interaction.DRAG) {
             interaction = Interaction.DRAG
             interactionFrame = 0
         }
         petImage?.scaleX = if (directionX < 0f) -1f else 1f
-        startFrameLoop()
+        if (!wasDragging) startFrameLoop()
     }
 
     private fun finishInteraction() {
@@ -381,6 +431,13 @@ class PetOverlayService : Service() {
         if (!screenOn || overlay == null || (!petIsBorn && !hatching)) return
         animationHandler.removeCallbacks(frameLoop)
         animationHandler.post(frameLoop)
+    }
+
+    private fun startDragSmoother() {
+        if (!screenOn || dragSmootherRunning) return
+        dragSmootherRunning = true
+        lastDragFrameAt = SystemClock.uptimeMillis()
+        animationHandler.post(dragSmoother)
     }
 
     private fun playHatching() {
@@ -439,8 +496,15 @@ class PetOverlayService : Service() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
+    private fun lerpCoordinate(current: Int, target: Int, factor: Float): Int =
+        if (abs(target - current) <= 1) target
+        else lerp(current.toFloat(), target.toFloat(), factor).roundToInt()
+
+    private fun lerp(start: Float, end: Float, factor: Float): Float = start + (end - start) * factor
+
     override fun onDestroy() {
         animationHandler.removeCallbacksAndMessages(null)
+        dragSmootherRunning = false
         overlay?.let { view -> runCatching { windowManager.removeView(view) } }
         overlay = null
         if (screenReceiverRegistered) unregisterReceiver(screenStateReceiver)
@@ -483,6 +547,8 @@ class PetOverlayService : Service() {
         private const val BLINK_INTERVAL_MS = 5_500L
         private const val BLINK_FRAME_DELAY_MS = 100L
         private const val INTERACTION_FRAME_DELAY_MS = 90L
+        private const val DRAG_LERP_SPEED = 16f
+        private const val DRAG_FRAME_DELAY_MS = 16L
         private const val EMOTION_DURATION_MS = 1_700L
         private val EMOTION_SPRITES = setOf(
             "01_sleep", "02_attention", "03_exclamation", "04_question", "05_surprise", "06_idea",

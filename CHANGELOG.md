@@ -1,4 +1,13 @@
 # Changelog
+## Minijogo de exploração sem sensor — 2026-12-07
+Adicionada a expedição alternativa quente/frio para jogar sem contador de passos. Cada início cria um encontro persistente sem modificar o progresso físico; permite no máximo um novo encontro a cada 24 horas. A busca pode ser retomada, e o resgate do loot segue transacional/idempotente. Incluído migration Room 4→5 e teste instrumentado de limite/resgate. `testDebugUnitTest` e `assembleDebug` passaram; o teste instrumentado compilou, mas não iniciou: instalação no dispositivo bloqueada com `INSTALL_FAILED_USER_RESTRICTED` (0 testes executados).
+
+## Alertas de exploração em segundo plano — 2026-12-07
+Pistas e descobertas agora geram notificações locais quando a tela está apagada, desde que a permissão opcional tenha sido concedida. A permissão é pedida separadamente ao habilitar os alertas; recusá-la não afeta a exploração nem os eventos persistidos. Com a tela ativa, o overlay opt-in recebe reação visual. `testDebugUnitTest`, `assembleDebug` e `connectedDebugAndroidTest` (2 testes no 2511FPC34G) passaram. Os alertas ainda precisam de validação manual com a tela apagada.
+
+## Movimento suave do overlay — 2026-12-07
+O ícone flutuante agora interpola sua posição em direção ao alvo a cada 16 ms com `Lerp(current, target, deltaTime × speed)`, em vez de saltar diretamente para cada evento de toque. A posição final pretendida continua persistida ao soltar. `testDebugUnitTest` e `assembleDebug` passaram; a sensação do movimento ainda precisa de validação visual no aparelho.
+
 ## Interação de pegar, arrastar e soltar — 2026-12-07
 O overlay usa `arrastar/pickup`, `drag` e `release` durante o gesto do usuário. O arraste do ícone continua movendo e salvando a posição; a animação `drag` é espelhada horizontalmente conforme a direção do gesto. Toque curto também toca a sequência antes de abrir o app. `testDebugUnitTest` e `assembleDebug` passaram. A validação tátil/visual no dispositivo ainda não foi feita.
 
