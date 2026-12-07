@@ -1,0 +1,2 @@
+# Criaturas
+Catálogo inicial sugerido: espécie original pequena, silhueta legível em 64dp, variações de cor. Uma espécie no MVP; nomes definitivos e artes pendentes. Traços 0..100: curiosidade, sociabilidade, generosidade, energia, timidez. Inicialização por seed persistida; experiência altera lentamente com limites. Preferências de alimentos/brinquedos e talentos não tornam cuidado impossível. Animações idle, walk, sleep, eat, play, curious, celebrate. Metadados de sprite: frameWidth, frameHeight, frames, fps, pivot, loop. Identidade estável por UUID.

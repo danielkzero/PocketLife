@@ -1,0 +1,2 @@
+# Evolução
+Proposta: ovo, filhote, jovem, adulto. Condições combinam idade, experiências e ações, nunca gasto financeiro obrigatório. Uma transição por evento idempotente; não reverter por ausência. Talentos agricultor, explorador, artesão, cozinheiro, inventor e colecionador. Evolução avançada, genética e reprodução após social online; consentimento, limites de população e regras de herança determinística por seed. Valores de idade/XP ainda pendentes de playtest.

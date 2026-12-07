@@ -1,0 +1,2 @@
+# Habitat
+Terreno inicial com casa básica. Grade lógica, posicionamento validado por footprint, colisão e limites. Receitas iniciais propostas: casa 10 madeira + 5 pedra; jardim 3 terra + 2 sementes; oficina 15 madeira + 8 minério. Craft atômico: validar saldo, debitar, criar objeto, evento. Sem duplicação ao repetir comando. Decoração livre e visita futura somente com autorização. Modo offline completo. MVP só inventário; construção na fase F4.

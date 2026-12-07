@@ -1,0 +1,2 @@
+# Economia
+Recursos obtidos por exploração e ações; gastos em alimento, craft, jardim e decoração. Catálogo de itens por ID estável, raridade, stackLimit, categoria e receita. Ledger para transações online; saldo não negativo, idempotência e autoridade servidor. Presentes limitados, sem dinheiro real entre jogadores; mercado posterior após antifraude. Monetização cosmética opcional, transparente, sem anúncios overlay, sem sorteio pago no MVP. Balancear disponibilidade por testes, não pressionar caminhada ou compras.
