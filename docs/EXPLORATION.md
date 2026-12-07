@@ -10,7 +10,7 @@ TYPE_STEP_COUNTER quando disponível; ACTIVITY_RECOGNITION a partir API 29. Leit
 Alertas de exploração: a permissão de notificações é solicitada separadamente quando o jogador habilita os alertas. Com a tela apagada, pistas e descobertas prontas geram uma notificação local; com a tela ativa, a descoberta pode aparecer como reação no overlay ativo. Negar notificações não bloqueia sensor, cuidado ou exploração; os eventos continuam registrados no estado local.
 
 ## Loot (condicional ao sucesso)
-Comum 55%, incomum 25%, raro 14%, épico 5%, lendário 0,9%, mítico 0,1%. Itens madeira, pedra, sementes, alimentos, minério, cristais, receitas, artefatos, ovos futuros. Raridade não implica dinheiro. Talentos alteram categoria sem quebrar distribuição. Valores são balanceamento inicial.
+Comum 55%, incomum 25%, raro 14%, épico 5%, lendário 0,9%, mítico 0,1%. No protótipo da F4, os 55% comuns são madeira 35%, pedra 12% e terra 8%; sementes ocupam os 25% incomuns. Minério 14%, cristal 5%, relíquia 0,9% e ovo mítico 0,1% completam a tabela. Itens futuros incluem alimentos, receitas e artefatos. Raridade não implica dinheiro. Talentos alteram categoria sem quebrar distribuição. Valores são balanceamento inicial.
 
 ## Segurança
 Não indicar ruas, terrenos privados, direção real ou encontros com desconhecidos. A pista é ficcional e pode ser resolvida sentado. Sem interação ao dirigir; não alegar detecção infalível, usar pausa manual e não exigir resposta imediata. GPS futuro somente mediante avaliação de privacidade e pontos seguros; não usar em modo infantil.

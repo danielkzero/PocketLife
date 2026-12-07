@@ -1,4 +1,34 @@
 # Changelog
+## Sono com prioridade absoluta — 2026-12-07
+Enquanto a energia está em zero, tela e overlay mostram apenas os quadros de dormir; caminhada, pulo, despertar, stickers e animações de pegar/arrastar/soltar não substituem o sono. O ícone flutuante ainda pode ser movido e mantém a posição salva. Alimentar e brincar ficam indisponíveis até o pet acordar, com rejeição também no engine. Se uma brincadeira consumir o último ponto de energia, o overlay entra diretamente em sono. `testDebugUnitTest` (22 testes), `assembleDebug` e `lintDebug` passaram; `adb install -r` atualizou o APK principal no `2511FPC34G` e o app abriu. A combinação real de sono e arraste ainda não foi validada visualmente porque o pet atual não está dormindo; testes instrumentados não foram executados no aparelho com progresso.
+
+## Construções com progresso de materiais — 2026-12-07
+O habitat mostra os custos de casa, jardim e oficina com barras de progresso baseadas nas receitas do engine; construir só fica disponível com os materiais completos, e o cartão orienta a explorar quando faltam recursos. A ração inicial agora aparece com nome localizado no inventário, e quantidades zeradas deixam de ocupar espaço. O onboarding separa a cena do ovo da escolha do nome. `testDebugUnitTest` (21 testes), `assembleDebug` e `lintDebug` passaram. `adb install -r` atualizou o app no `2511FPC34G`; as telas de cuidado e habitat foram inspecionadas e o pet atual permaneceu após a atualização. O onboarding renovado não foi inspecionado no aparelho porque já existe um pet; não foram executados testes instrumentados.
+
+## Revisão das telas de exploração e habitat — 2026-12-07
+Após inspeção no `2511FPC34G`, a exploração foi separada em cartões de descoberta, passos, expedição alternativa e inventário; o progresso agora aparece primeiro e os recursos usam nomes em PT-BR. O habitat separa mochila, construções, terreno e talentos, com células mais legíveis. `testDebugUnitTest` (21 testes), `assembleDebug` e `lintDebug` passaram. O APK principal foi instalado e aberto, mas o APK de testes instrumentados foi recusado pelo Android (`INSTALL_FAILED_USER_RESTRICTED`; 0 testes executados). Essa falha removeu o app principal; após reinstalação por ADB, o jogo abriu no ovo inicial e o banco local foi recriado. O progresso anterior no aparelho não foi restaurado. Evitar testes instrumentados nesse aparelho com progresso real até existir cópia de segurança verificável.
+
+## Interface de jogo — 2026-12-07
+Tela principal reorganizada em Cuidar, Explorar, Habitat e Ajustes, com navegação inferior, cenário do pet em destaque, ações de alimentar/brincar próximas ao personagem e necessidades em cartão de leitura rápida. Aplicados tema claro/escuro em tons do sprite, área segura do sistema, áreas de toque maiores nas ações principais e indicador de necessidade crítica. A escuta dos passos permanece ativa ao trocar de aba. `testDebugUnitTest` (21 testes), `assembleDebug` e `lintDebug` passaram. Instalação e revisão visual desta versão estão pendentes: o ADB não lista nenhum aparelho conectado.
+
+## Revisão visual no aparelho — 2026-12-07
+Corrigido o conteúdo que aparecia sob a barra de status na API 36 com padding das áreas seguras. A grade 5×5 agora usa símbolos curtos nas células, nomes completos na leitura acessível e espaçamento interno compacto. Capturas da tela inicial e do habitat foram inspecionadas no `2511FPC34G`; `assembleDebug` e `installDebug` passaram. O fluxo de fabricar e posicionar estruturas ainda precisa de validação manual com materiais reais.
+
+## Migração do habitat validada — 2026-12-07
+Adicionados testes Room que iniciam nos schemas v5 e v6 e migram para v7, verificando preservação de pet, inventário, exploração e oficina não posicionada. Alinhado `kotlinx.serialization` 1.8.1 para executar o helper de migração do Room 2.8.5. `testDebugUnitTest`, `assembleDebug` e `connectedDebugAndroidTest` (5 testes no `2511FPC34G`) passaram; `installDebug` instalou a versão atual. Falta validação manual da interface do habitat.
+
+## Talentos por experiências — 2026-12-07
+Adicionados Explorador, Artesão e Agricultor com gatilhos determinísticos em encontro resgatado, estrutura fabricada e jardim fabricado. O app mostra os talentos conforme dados persistidos no Room, sem nova tabela ou concessão duplicável. `testDebugUnitTest`, `assembleDebug` e `compileDebugAndroidTestKotlin` passaram; execução instrumentada/instalação desta versão ainda pendente devido à restrição Android observada na tentativa anterior.
+
+## Casa, jardim e materiais do habitat — 2026-12-07
+Casa e jardim usam as receitas documentadas e podem ser posicionados na grade com persistência e verificação de colisão. Pedra e terra passaram a ser recompensas de exploração; a faixa comum de 55% foi dividida entre madeira (35%), pedra (12%) e terra (8%), preservando as demais faixas. O inventário da tela do habitat atualiza via Flow. `testDebugUnitTest` e `assembleDebug` passaram. `connectedDebugAndroidTest` compilou, mas o Android cancelou a instalação (`INSTALL_FAILED_USER_RESTRICTED`; 0 testes executados nesta versão).
+
+## Grade lógica do habitat — 2026-12-07
+Oficina construída agora pode ser posicionada em uma grade de 5×5. O engine valida limites, footprint e colisões; a posição é persistida e cada oficina só pode ser posicionada uma vez. O footprint 1×1 e a grade 5×5 são parâmetros provisórios do protótipo. Banco v7 com migração 6→7. `testDebugUnitTest` (19 testes), `assembleDebug`, `compileDebugAndroidTestKotlin` e `connectedDebugAndroidTest` (3 testes em `2511FPC34G`) passaram. A migração ainda precisa de teste partindo de bancos antigos. `installDebug` para validação manual foi recusado pelo Android (`INSTALL_FAILED_USER_RESTRICTED`).
+
+## F4 — oficina no habitat (inicial) — 2026-12-07
+Incluída oficina com a receita definida em `docs/HABITAT.md` (15 madeiras + 8 minérios). A validação fica no engine; custo, objeto único e evento são gravados em transação Room, com índice único por pet/estrutura. Banco atualizado para v6 com migração 5→6. `testDebugUnitTest`, `assembleDebug` e compilação dos instrumentados passaram; o teste instrumentado ainda não foi executado porque o aparelho desconectou do ADB. Posicionamento em grade, casa/jardim e talentos continuam pendentes.
+
 ## Novas animações do bichinho — 2026-12-07
 Integrados os sprites enviados em `acordando/`, `deitando/`, `pulando/` e `sentando/` na tela principal e no overlay: o pet senta durante o repouso, pula ao brincar, deita e dorme quando a energia chega a zero, e reproduz a sequência de acordar ao recuperar energia. `testDebugUnitTest` e `assembleDebug` passaram. Instalação e validação visual no aparelho ainda pendentes.
 

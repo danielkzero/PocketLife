@@ -1,2 +1,4 @@
 # Evolução
+Na F4, três talentos iniciais são exibidos a partir de experiências persistidas: Explorador após o primeiro encontro resgatado, Artesão após a primeira estrutura fabricada e Agricultor após fabricar o jardim. O estado é derivado dos encontros e estruturas no Room, sem duplicar concessões. Os talentos ainda não alteram chances nem custos; efeitos e marcos de XP/idade dependem de playtest. Cozinheiro, inventor e colecionador aguardam as atividades correspondentes.
+
 Proposta: ovo, filhote, jovem, adulto. Condições combinam idade, experiências e ações, nunca gasto financeiro obrigatório. Uma transição por evento idempotente; não reverter por ausência. Talentos agricultor, explorador, artesão, cozinheiro, inventor e colecionador. Evolução avançada, genética e reprodução após social online; consentimento, limites de população e regras de herança determinística por seed. Valores de idade/XP ainda pendentes de playtest.
